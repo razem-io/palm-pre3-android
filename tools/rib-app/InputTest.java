@@ -10,7 +10,16 @@ import android.widget.*;
 public final class InputTest extends Activity {
     private EditText field;
     private TextView status;
-    private int keys,drags;
+    private int keys,drags,ups;
+    private boolean replay;
+    private static final String EXPECTED="mmmmmmmmasdfasdfasdfasdfA1";
+    public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(!replay)return;
+        java.io.File flag=new java.io.File(getFilesDir(),"focused");
+        if(!focused){flag.delete();replay=false;finish();return;}
+        try {flag.createNewFile();} catch(java.io.IOException ignored){}
+    }
     private int moves,draws,future,maxLag,maxKeyLag,finished;
     private long pending=-1;
     private int frames,late,worst;
@@ -23,6 +32,11 @@ public final class InputTest extends Activity {
                 try {out.writeBytes(finished+" "+moves+" "+draws+" "+future+" "+maxLag+" "+maxKeyLag+" "+frames+" "+late+" "+worst);}
                 finally {out.close();}
                 file.renameTo(new java.io.File(getFilesDir(),"timing"));
+                if(replay){
+                    out=new java.io.DataOutputStream(openFileOutput("score",MODE_PRIVATE));
+                    try {out.writeBytes(keys+" "+ups+" "+(EXPECTED.contentEquals(field.getText())?1:0));}
+                    finally {out.close();}
+                }
             } catch(java.io.IOException ignored){}
         }
     };
@@ -45,6 +59,7 @@ public final class InputTest extends Activity {
     private void update(){status.setText("Tasten  "+keys+"     Wischgesten  "+drags);}
     public void onCreate(Bundle b){
         super.onCreate(b);
+        replay=getIntent().getBooleanExtra("replay",false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout page=new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -104,6 +119,7 @@ public final class InputTest extends Activity {
         setContentView(page);field.requestFocus();
     }
     public boolean dispatchKeyEvent(KeyEvent e){
+        if(replay && e.getAction()==KeyEvent.ACTION_UP && e.getDeviceId()==0){ups++;deferStats();}
         if(status!=null && e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0 &&
            e.getDeviceId()==0){
             keys++;

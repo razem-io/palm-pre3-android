@@ -53,6 +53,20 @@ service ribinput /system/bin/sh /system/bin/am start -n local.rib.input/.InputTe
     disabled
     oneshot
 
+on property:sys.rib.replay=1
+    start ribreplay
+
+service ribreplay /system/bin/sh /system/bin/am start -n local.rib.input/.InputTest --ez replay true
+    disabled
+    oneshot
+
+on property:sys.rib.home=1
+    start ribhome
+
+service ribhome /system/bin/sh /system/rib/rib-home.sh
+    disabled
+    oneshot
+
 on property:sys.rib.path=1
     start ribpath
 

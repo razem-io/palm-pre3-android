@@ -155,6 +155,52 @@ static void timing_report(void){
         printf("PRE3_KEY_TIMING frames=%u over50=%u max_ms=%u\n",frames,late,worst);
     fclose(f);
 }
+#define TESTDIR "/data/data/local.rib.input/files/"
+static void exercise_input(int real){
+    unlink(TESTDIR "focused");
+    unlink(TESTDIR "score");
+    unlink("/data/rib-home");
+    run((char *[]){"/system/bin/setprop","sys.rib.replay","1",NULL});
+    for(int i=0;i<100 && access(TESTDIR "focused",F_OK);i++)usleep(100000);
+    if(access(TESTDIR "focused",F_OK)){puts("PRE3_REPLAY no_focus");return;}
+    if(real){
+        char path[100];
+        int fd=-1;
+        for(int i=0;i<12 && fd<0;i++){
+            snprintf(path,sizeof path,"/sys/class/input/input%d/device/rib_replay",i);
+            fd=open(path,O_WRONLY);
+        }
+        const char *seq="BABABABABABABABA" "CDEFGHIA" "CDEFGHIA" "CDEFGHIA" "CDEFGHIA" "JKJA" "LMLA";
+        int sent=0;
+        usleep(300000);
+        for(;fd>=0 && seq[sent] && !access(TESTDIR "focused",F_OK);sent++){
+            if(lseek(fd,0,SEEK_SET)<0 || write(fd,seq+sent,1)!=1)break;
+            usleep(sent<16?40000:30000);
+        }
+        if(fd>=0){lseek(fd,0,SEEK_SET);write(fd,"A",1);close(fd);}
+        sleep(1);
+        unsigned downs=0,ups=0,match=0;
+        FILE *f=fopen(TESTDIR "score","r");
+        if(f){
+            if(fscanf(f,"%u%u%u",&downs,&ups,&match)!=3)match=0;
+            fclose(f);
+        }
+        printf("PRE3_REPLAY steps=%d downs=%u ups=%u match=%u\n",sent,downs,ups,match);
+        timing_report();
+    }else{
+        sleep(2);
+        run((char *[]){"/system/bin/dumpsys","window","windows",NULL});
+    }
+    run((char *[]){"/system/bin/setprop","sys.rib.home","1",NULL});
+    for(int i=0;i<150 && access("/data/rib-home",F_OK);i++)usleep(100000);
+    FILE *f=fopen("/data/rib-home","r");
+    int before=0,first=0,last=0;
+    if(f){
+        if(fscanf(f,"%d%d%d",&before,&first,&last)!=3)last=0;
+        fclose(f);
+    }
+    printf("PRE3_HOME before=%d first=%d final=%d\n",before,first,last);
+}
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
@@ -207,7 +253,7 @@ static void observe(void){
         puts("\nPRE3_END_PNG");
     }
     if(!access(A6 "getpercent",R_OK)){
-        sleep(6);
+        exercise_input(1);
         battery();
         link_report();
         puts("PRE3_CONTROL");
@@ -249,10 +295,8 @@ static void observe(void){
         }
     } else {
         check_audio_controls();
-        run((char *[]){"/system/bin/setprop","sys.rib.input","1",NULL});
-        sleep(8);
-        run((char *[]){"/system/bin/dumpsys","window","windows",NULL});
-        sleep(7);
+        exercise_input(0);
+        sleep(2);
     }
     restart();
 }

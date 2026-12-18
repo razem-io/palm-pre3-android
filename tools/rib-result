@@ -84,3 +84,11 @@ for pattern in (r'KEYPAD ambiguous=-?\d+ overflow=-?\d+ errors=-?\d+',
                 r'WPA state=[A-Z0-9_]+ saved=-?\d+ disabled=-?\d+ monitor=[01] attempts=\d+ joined=\d+ secured=\d+ lost=\d+ failures=\d+'):
     reports=re.findall('^PRE3_('+pattern+')$',data,re.M)
     if reports:print(reports[-1])
+home=re.findall(r'^PRE3_HOME before=(\d+) first=(\d+) final=(\d+)$',data,re.M)
+if home:
+    print('Home test (1 input app, 2 launcher)',home[-1])
+replay=re.findall(r'^PRE3_REPLAY steps=(\d+) downs=(\d+) ups=(\d+) match=(\d+)$',data,re.M)
+if replay:
+    print('Matrix replay steps, downs, ups, text match',replay[-1])
+    if replay[-1]!=('56','28','28','1'):sys.exit('Incomplete matrix replay')
+elif 'PRE3_REPLAY no_focus' in data:sys.exit('Test activity did not focus')
