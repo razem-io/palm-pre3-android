@@ -21,6 +21,10 @@ export ATH_SRC_BASE=/ath/host ATH_BUS_SUBTYPE=linux_sdio ATH_HIF_TYPE=sdio ATH_O
 opts=(LDFLAGS_BUILD_ID= KCFLAGS="-mno-unaligned-access -std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon")
 make -j8 "${opts[@]}" modules_prepare
 make -j8 -k "${opts[@]}" M=/ath/host/os/linux modules
-arm-linux-gnueabi-strip --strip-debug -o /out/module/ar6000.ko /ath/host/os/linux/ar6000.ko
+# Merge old tentative definitions, then allocate them in .bss. Linux
+# simplify_symbols() explicitly rejects SHN_COMMON with ENOEXEC.
+arm-linux-gnueabi-ld -r -d -o /ath/allocated.ko /ath/host/os/linux/ar6000.ko
+arm-linux-gnueabi-strip --strip-debug -o /out/module/ar6000.ko /ath/allocated.ko
+if arm-linux-gnueabi-readelf -sW /out/module/ar6000.ko | grep -q " COM "; then exit 1; fi
 arm-linux-gnueabi-nm -u /out/module/ar6000.ko > /out/module/imports
 '

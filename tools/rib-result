@@ -28,9 +28,15 @@ if 'PRE3_PANEL_READY' in data and '/system/usr/idc/Rib_Panel.idc' in data: print
 alive=re.findall(r'^PRE3_ALIVE percent=(\d+) temp=(\d+) panel=(\d+)$',data,re.M)
 if alive:
     print('USB keepalives',len(alive),'panel alive',sum(x[2]=='1' for x in alive))
-contacts=re.findall(r'^PRE3_CONTACT down=(\d+) up=(\d+) dropped=(\d+)$',data,re.M)
+contacts=re.findall(r'^PRE3_CONTACT down=(\d+) up=(\d+) dropped=(\d+)\b',data,re.M)
 if contacts:
     down,up,dropped=map(int,contacts[-1])
     print('Touch down',down,'up',up,'lost sync',dropped)
     if dropped or up>down or down-up>1:sys.exit('Inconsistent evdev counters')
     if down and down==up:print('Touch press/release balanced. UI action requires separate verification.')
+hits=re.findall(r' ok_start=(\d+) ok_end=(\d+) ok_entire=(\d+)$',data,re.M)
+if hits and contacts:
+    start,end,entire=map(int,hits[-1])
+    if not (entire<=min(start,end) and start<=min(3,down) and end<=min(3,up)):
+        sys.exit('Inconsistent Launcher hit counts')
+    print('Initial taps in OK rectangle: start',start,'end',end,'entire',entire)
