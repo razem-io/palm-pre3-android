@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Compare A6 telemetry to Android and confirm the physical keyboard layout."""
+import re,sys
+from pathlib import Path
+folder=Path(__file__).resolve().parents[1]/'out/pre3'/sys.argv[1]
+a,_,b=(folder/'serial.log').read_bytes().partition(b'PRE3_PNG\n')
+data=(a+b.partition(b'PRE3_END_PNG\n')[2]).decode(errors='replace')
+if 'KeyLayoutFile: /system/usr/keylayout/rib-keypad.kl' not in data: sys.exit('Missing layout')
+reports=data.split('PRE3_GAUGE ')[1:]
+if len(reports)<2:sys.exit('Need two reports')
+for block in reports:
+    def field(name):
+        return int(re.search(r'\b'+name+r'[:=] *(-?\d+)',block)[1])
+    percent=field('percent')
+    if not (0<=percent<=100 and field('level')==percent and 'USB powered: true' in block
+        and field('temperature')==10*field('temp') and field('uv')>0
+        and abs(field('voltage')-field('uv')//1000)<=50):sys.exit('A6 mismatch')
+    print('A6 and Android',percent,'%',field('temperature')/10,'C',field('voltage'),'mV')
+if 'PRE3_PANEL_READY' in data and '/system/usr/idc/Rib_Panel.idc' in data: print('Panel registered')

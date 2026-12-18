@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Read only hardware calibration already prepared by webOS, never network credentials."""
+from pathlib import Path
+import subprocess as sp, os
+os.umask(0o077)
+root=Path(__file__).resolve().parents[1]
+sp.run([root/'tools/pre3-recover'],check=True)
+nv=root/'sources/sdk/novacom/build-novacom/novacom'
+cal=sp.check_output([nv,'run','file:///bin/sh'],input=b'cat /lib/firmware/ath6k/token_bdata.SD32.bin\n',timeout=10)
+if len(cal)!=1792 or len(set(cal))<8: raise ValueError('Wrong board data')
+dst=root/'out/pre3/ath-board.bin'
+dst.write_bytes(cal)
+print('Calibration bytes',len(cal))

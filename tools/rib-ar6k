@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Adapt the HP tablet SDK to the Mantaray AR6003 revision and local calibration."""
+from pathlib import Path
+src=Path('host/os/linux')
+p=src/'ar6000_pm.c'
+s=p.read_text()
+line='\t\t\twake_unlock(&ar6k_wow_wake_lock);'
+assert s.count(line)==1
+p.write_text(s.replace(line,'#ifdef CONFIG_HAS_WAKELOCK\n'+line+'\n#endif'))
+p=src/'ar6000_drv.c'
+s=p.read_text()
+a=s.index('char *pPlatform = NULL;',s.index('case AR6K_BOARD_DATA_FILE:'))
+b=s.index('} else {',a)
+s=s[:a]+'filename = "ath6k/token_bdata.SD32.bin";\n            '+s[b:]
+a=s.index('/* Transfer One time Programmable data */')
+b=s.index('Programming of board data',a)
+b=s.rindex('} else {',a,b)
+s=s[:a]+'/* Same as skipOtp=1 on this webOS device. */\n        '+s[b:]
+p.write_text(s.replace('panic_on_assert = 1;', 'panic_on_assert = 0;'))
+p=src/'include/ar6000_drv.h'
+p.write_text(p.read_text().replace('ath6k/AR6003/hw2.1.1/', 'ath6k/hw2.1.1/'))
+p=src.parents[1]/'hif/sdio/linux_sdio/src/hif.c'
+s=p.read_text()
+a='    status = sdio_register_driver(&ar6k_driver);'
+assert s.count(a)==1
+s=s.replace(a,a+'''
+    if (!status) {
+        extern int board_sdio_wifi_enable(unsigned int);
+        if (board_sdio_wifi_enable(0)) {
+            sdio_unregister_driver(&ar6k_driver);
+            registered = 0;
+            return A_ERROR;
+        }
+    }''')
+p.write_text(s)

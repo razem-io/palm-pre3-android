@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p out/pre3/hal/{hardware,system,cutils}
+cd out/pre3/hal
+if ! shasum -a 256 -c ../../../tools/rib-headers.sha256 >/dev/null 2>&1; then
+    for h in hardware/{audio,audio_effect,hardware} system/{audio,graphics} cutils/{bitops,native_handle}; do
+        repo=platform_system_core
+        if [[ $h == hardware/* ]]; then repo=platform_hardware_libhardware; fi
+        curl -fsSL "https://raw.githubusercontent.com/aosp-mirror/$repo/android-4.1.2_r1/include/$h.h" -o "$h.h"
+    done
+    curl -fsSL "https://android.googlesource.com/platform/external/tinyalsa/+/android-4.1.2_r1/include/tinyalsa/asoundlib.h?format=TEXT" | base64 -D >asoundlib.h
+fi
+shasum -a 256 -c ../../../tools/rib-headers.sha256

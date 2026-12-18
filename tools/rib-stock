@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Read only stock Mantaray drivers, dependencies and hardware profiles from the verified Doctor."""
+from pathlib import Path
+import os,hashlib,tarfile,zipfile,re
+os.umask(0o077)
+root=Path(__file__).resolve().parents[1]
+src=root/'backups/recovery/webosdoctorp224mantawr.jar'
+dst=root/'out/pre3/stock'
+with src.open('rb') as f:
+    if hashlib.file_digest(f,'sha1').hexdigest()!='e510e6958e9e270adc814d133e7eeee371b7f980': raise ValueError('Doctor mismatch')
+with zipfile.ZipFile(src) as z, tarfile.open(fileobj=z.open('resources/webOS.tar'),mode='r|') as t:
+    for m in t:
+        if not m.name.endswith('.rootfs.tar.gz'):continue
+        with tarfile.open(fileobj=t.extractfile(m),mode='r|gz') as fs:
+            for f in fs:
+                name=f.name.removeprefix('./')
+                if not re.fullmatch(r'(?:etc/hidd/.*|usr/share/alsa/ucm/.*|lib/firmware/ath6k/.*|lib/modules/.*/ar6000.ko|usr/sbin/wpa_supplicant|(?:usr/)?lib/(?:ld-[0-9.]+|ld-linux|lib[^/]+)\.so[.0-9]*)',name) or '..' in name: continue
+                p=dst/name
+                p.parent.mkdir(parents=True,exist_ok=True)
+                if f.isfile() and not p.is_symlink(): p.write_bytes(fs.extractfile(f).read())
+                elif f.issym() and '/' not in f.linkname and not p.exists() and not p.is_symlink(): p.symlink_to(f.linkname)

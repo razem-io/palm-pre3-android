@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tools/rib-headers
+docker run --network none --rm -v "$PWD/out/pre3:/out" -v "$PWD/tools:/src:ro" webos-android:pre3 bash -ec '
+cd /out/hal
+arm-linux-gnueabi-gcc -I. -std=gnu99 -Wall -Os -marm -march=armv7-a -fPIC -fno-stack-protector -fno-builtin -shared -nostdlib -Wl,--hash-style=sysv,-z,defs -o audio.primary.default.so /src/rib-audio.c -L/out/api16/system/lib -ltinyalsa -llog -lc -lgcc
+arm-linux-gnueabi-readelf -d audio.primary.default.so|grep NEEDED
+'
+javac --release 8 -cp out/pre3/android.jar -d out/pre3/hal tools/RibTone.java
+(cd out/pre3/hal && java -cp ../dx.jar com.android.dx.command.Main --dex --output=tone.jar RibTone.class)

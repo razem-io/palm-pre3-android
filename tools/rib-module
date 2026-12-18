@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tools/fetch rib-sources.lock
+mkdir -p out/pre3/module
+mkdir -p out/pre3/module/sdk
+git -C sources/rib-ar6k archive HEAD |tar xf - -C out/pre3/module/sdk
+(cd out/pre3/module/sdk && ../../../../tools/rib-ar6k)
+git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -v "$PWD/out/pre3:/out" -v "$PWD/out/pre3/module/sdk:/sdk:ro" -v "$PWD/tools:/src:ro" webos-android:pre3 bash -ec '
+tar xf -
+sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
+export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
+cp include/linux/compiler-gcc4.h include/linux/compiler-gcc12.h
+sed -i "s/register const typeof(\*(p)) __r2/register typeof(*(p)) __r2/" arch/arm/include/asm/uaccess.h
+cp /out/system/ram.config .config
+cp -R /sdk /ath
+cd /ath/host/os/linux
+
+cd /build
+export ATH_SRC_BASE=/ath/host ATH_BUS_SUBTYPE=linux_sdio ATH_HIF_TYPE=sdio ATH_OS_SUB_TYPE=linux_2_6 ATH_INIT_MODE_DRV_ENABLED=yes ATH_AR600x_SD32_XXX=yes
+opts=(LDFLAGS_BUILD_ID= KCFLAGS="-mno-unaligned-access -std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon")
+make -j8 "${opts[@]}" modules_prepare
+make -j8 -k "${opts[@]}" M=/ath/host/os/linux modules
+arm-linux-gnueabi-strip --strip-debug -o /out/module/ar6000.ko /ath/host/os/linux/ar6000.ko
+arm-linux-gnueabi-nm -u /out/module/ar6000.ko > /out/module/imports
+'

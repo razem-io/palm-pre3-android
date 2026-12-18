@@ -1,0 +1,120 @@
+/* Jelly Bean playback HAL for MSM7KV2 AIF1. Playback only, no mic or calls. */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <errno.h>
+#include <hardware/audio.h>
+#include "asoundlib.h"
+extern int __android_log_print(int,const char*,const char*,...);
+#define LOG(...) __android_log_print(4,"RibAudio",__VA_ARGS__)
+struct out { struct audio_stream_out stream; struct pcm *pcm; struct mixer *mix; };
+/* Playback subset of Mantaray msm_media_case. Keep boost off and volume low. */
+static int control(struct mixer *m,const char *name,int a,int b){
+    struct mixer_ctl *c=mixer_get_ctl_by_name(m,name);
+    if(!c||mixer_ctl_set_value(c,0,a)<0||(mixer_ctl_get_num_values(c)>1&&mixer_ctl_set_value(c,1,b)<0)){
+        LOG("Cannot set %s",name);return -1;
+    }
+    return 0;
+}
+static int route(struct mixer *m){
+    return control(m,"Speaker Switch",0,0) ||
+        control(m,"Speaker Boost Volume",0,0) ||
+        control(m,"Speaker Volume",40,40) ||
+        control(m,"Speaker Mixer Volume",3,3) ||
+        control(m,"DAC1L Mixer AIF1.1 Switch",1,0) ||
+        control(m,"DAC1R Mixer AIF1.1 Switch",1,0) ||
+        control(m,"SPKL DAC1 Switch",1,0) ||
+        control(m,"SPKR DAC1 Switch",1,0) ||
+        control(m,"SPKL Boost SPKL Switch",1,0) ||
+        control(m,"SPKL Boost SPKR Switch",1,0) ||
+        control(m,"DAC1 Switch",1,1) ||
+        control(m,"Speaker Switch",1,0);
+}
+static int standby(struct audio_stream *s){
+    struct out *o=(void*)s;
+    if(o->mix){control(o->mix,"Speaker Switch",0,0);mixer_close(o->mix);o->mix=NULL;}
+    if(o->pcm){pcm_close(o->pcm);o->pcm=NULL;}
+    return 0;
+}
+static ssize_t play(struct audio_stream_out *s,const void *data,size_t bytes){
+    struct out *o=(void*)s;
+    if(access("/data/rib-audio",F_OK)){usleep(bytes*1000/176);return -EAGAIN;}
+    if(!o->pcm){
+        struct pcm_config cfg={.rate=44100,.channels=2,.format=PCM_FORMAT_S16_LE,
+            .period_size=2400,.period_count=2,.start_threshold=2400};
+        o->mix=mixer_open(0);
+        if(!o->mix){LOG("No mixer");goto fail;}
+        if(route(o->mix))goto fail;
+        o->pcm=pcm_open(0,0,PCM_OUT,&cfg);
+        if(!o->pcm || !pcm_is_ready(o->pcm)){
+            LOG("PCM open failed %s",o->pcm?pcm_get_error(o->pcm):"null");goto fail;
+        }
+        LOG("AIF1 ready");
+    }
+    if(!pcm_write(o->pcm,data,bytes)){
+        static int frames;
+        if(frames<9600){
+            frames+=bytes/4;
+            if(frames>=9600)LOG("PCM accepted %d frames",frames);
+        }
+        return bytes;
+    }
+    LOG("Write failed %s",pcm_get_error(o->pcm));
+fail:
+    standby(&s->common);usleep(bytes*1000/176);return -EIO;
+}
+static uint32_t rate(const struct audio_stream *s){return 44100;}
+static size_t size(const struct audio_stream *s){return 9600;}
+static audio_channel_mask_t channels(const struct audio_stream *s){return AUDIO_CHANNEL_OUT_STEREO;}
+static audio_format_t format(const struct audio_stream *s){return AUDIO_FORMAT_PCM_16_BIT;}
+static audio_devices_t device(const struct audio_stream *s){return AUDIO_DEVICE_OUT_SPEAKER;}
+static int params(struct audio_stream *s,const char *k){return 0;}
+static char *query(const struct audio_stream *s,const char *k){return strdup("");}
+static int effect(const struct audio_stream *s,effect_handle_t h){return 0;}
+static int dump(const struct audio_stream *s,int f){return 0;}
+static uint32_t latency(const struct audio_stream_out *s){return 109;}
+static int volume(struct audio_stream_out *s,float a,float b){return -ENOSYS;}
+static int position(const struct audio_stream_out *s,uint32_t *p){return -ENOSYS;}
+static int timestamp(const struct audio_stream_out *s,int64_t *p){return -ENOSYS;}
+static int output(struct audio_hw_device *dev,audio_io_handle_t h,audio_devices_t d,
+                  audio_output_flags_t flags,struct audio_config *cfg,struct audio_stream_out **stream){
+    struct out *o=calloc(1,sizeof *o);
+    if(!o)return -ENOMEM;
+    cfg->sample_rate=44100;cfg->channel_mask=AUDIO_CHANNEL_OUT_STEREO;cfg->format=AUDIO_FORMAT_PCM_16_BIT;
+    o->stream=(struct audio_stream_out){.common={.get_sample_rate=rate,.get_buffer_size=size,
+        .get_channels=channels,.get_format=format,.standby=standby,.dump=dump,.get_device=device,
+        .set_parameters=params,.get_parameters=query,.add_audio_effect=effect,.remove_audio_effect=effect},
+        .get_latency=latency,.set_volume=volume,.write=play,.get_render_position=position,
+        .get_next_write_timestamp=timestamp};
+    *stream=&o->stream;LOG("Speaker output opened");return 0;
+}
+static void finish(struct audio_hw_device *dev,struct audio_stream_out *s){standby(&s->common);free(s);}
+static int input(struct audio_hw_device *dev,audio_io_handle_t h,audio_devices_t d,struct audio_config *c,struct audio_stream_in **s){return -ENOSYS;}
+static size_t input_size(const struct audio_hw_device *d,const struct audio_config *c){return 0;}
+static int ok(const struct audio_hw_device *d){return 0;}
+static int mode(struct audio_hw_device *d,audio_mode_t m){return 0;}
+static int gain(struct audio_hw_device *d,float v){return -ENOSYS;}
+static int master(struct audio_hw_device *d,float *v){return -ENOSYS;}
+static int mute(struct audio_hw_device *d,bool b){return -ENOSYS;}
+static int muted(const struct audio_hw_device *d,bool *b){*b=true;return 0;}
+static int set(struct audio_hw_device *d,const char *k){return 0;}
+static char *get(const struct audio_hw_device *d,const char *k){return strdup("");}
+static int report(const struct audio_hw_device *d,int f){return 0;}
+static uint32_t devices(const struct audio_hw_device *d){return AUDIO_DEVICE_OUT_SPEAKER;}
+static int done(struct hw_device_t *d){free(d);return 0;}
+static int start(const struct hw_module_t *m,const char *name,struct hw_device_t **res){
+    struct audio_hw_device *d=calloc(1,sizeof *d);
+    if(!d)return -ENOMEM;
+    *d=(struct audio_hw_device){.common={.tag=HARDWARE_DEVICE_TAG,.module=(void*)m,.close=done,.version=AUDIO_DEVICE_API_VERSION_CURRENT},
+        .init_check=ok,.get_supported_devices=devices,.set_voice_volume=gain,.set_master_volume=gain,
+        .get_master_volume=master,.set_mode=mode,.set_mic_mute=mute,.get_mic_mute=muted,
+        .set_parameters=set,.get_parameters=get,.get_input_buffer_size=input_size,
+        .open_output_stream=output,.close_output_stream=finish,.open_input_stream=input,.dump=report};
+    *res=&d->common;LOG("HAL initialized");return 0;
+}
+static struct hw_module_methods_t methods={.open=start};
+struct audio_module HAL_MODULE_INFO_SYM={.common={.tag=HARDWARE_MODULE_TAG,
+ .module_api_version=AUDIO_MODULE_API_VERSION_CURRENT,.hal_api_version=HARDWARE_HAL_API_VERSION,
+ .id=AUDIO_HARDWARE_MODULE_ID,.name="Rib speaker",.author="Pre3 RAM project",.methods=&methods}};

@@ -17,8 +17,12 @@ def require(text, markers):
         if marker not in lines:
             sys.exit('Missing evidence: '+marker)
         lines=lines[lines.index(marker)+1:]
+entry='Resuming from bootie' if 'Resuming from bootie' in cycle else 'Pre 3 bootie ready'
+returned='Direct bootie USB returned' if 'Direct bootie USB returned' in cycle else 'webOS USB returned'
+if returned.startswith('Direct') and b'\nPRE3_RECOVER\n' not in (folder/'serial.log').read_bytes():
+    sys.exit('Missing direct restart acknowledgment')
 require(cycle,['U-Boot checksums and embedded files verified '+hashlib.sha256((folder/'Pre3-RAM.uImage').read_bytes()).hexdigest(),
-               'Pre 3 bootie ready','novacom exit 0','Payload sent '+str(len(payload)),'webOS USB returned'])
+               entry,'novacom exit 0','Payload sent '+str(len(payload)),returned])
 if stage=='system':
     require(serial,['PRE3_SERIAL_START','PRE3_RECEIVE '+hashlib.sha256(payload).hexdigest(),
                     'PRE3_HASH_OK','PRE3_ANDROID_INIT','PRE3_LIGHT 40','PRE3_COMPLETED=1'])

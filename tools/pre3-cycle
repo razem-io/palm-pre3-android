@@ -5,9 +5,12 @@ from pathlib import Path
 from pre3_transfer import request, transfer
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
-if len(sys.argv)!=3 or sys.argv[1] not in ('display','serial','stream','canvas','layers','system'):
+flags=sys.argv[3:]
+if any(f not in ('--recover','--bootie','--stay') for f in flags) or (flags and sys.argv[1]!='system'):
+    sys.exit('Only system supports --recover, --bootie and --stay')
+if len(sys.argv)<3 or sys.argv[1] not in ('display','serial','stream','canvas','layers','system'):
     sys.exit('Usage: pre3-cycle display|serial|stream|canvas|layers|system VERIFIED_SHA256')
-stage,digest=sys.argv[1:]
+stage,digest=sys.argv[1:3]
 out=Path('out/pre3')/stage
 sp.run(['tools/check-pre3-ram','--'+stage],check=True)
 data=(out/'Pre3-RAM.uImage').read_bytes()
@@ -20,8 +23,15 @@ payload=(out/'payload').read_bytes() if stage in ('stream','canvas','layers','sy
 ready=request(payload) if payload else None
 before=ports()
 recent=b''
-if mode()!='0830:8052 Pre 3 webOS': sys.exit('Expected webOS')
-sp.run(['tools/pre3-recover','--once'],check=True)
+if '--bootie' not in flags:
+    if mode()!='0830:8052 Pre 3 webOS': sys.exit('Expected webOS')
+    sp.run(['tools/pre3-recover','--once'],check=True)
+else:
+    print('Resuming from bootie',flush=True)
+keep=False
+pulse=0
+requested=False
+ack=False
 devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()
 if len(devices)!=1 or devices[0].split()[2:4]!=['usb','mantaray-bootie'] or mode()!='0830:8051 Pre 3 bootie':
     sys.exit('Wrong device or mode')
@@ -34,7 +44,23 @@ start=time.monotonic()
 last=None
 fd=None
 with (out/'serial.log').open('wb') as log:
-    while time.monotonic()-start<(300 if stage=="system" else 165):
+    until=start+(300 if stage=='system' else 165)
+    while time.monotonic()<until:
+        if keep and fd is not None:
+            op=None
+            if select.select([sys.stdin],[],[],0)[0]:
+                line=sys.stdin.readline()
+                if not line or line.strip()=='webos': op=b'W'
+                elif line.strip()=='recover': op=b'R'
+                elif line.strip()=='wifi': op=b'F'
+            if op or time.monotonic()>=pulse:
+                try:
+                    if os.write(fd,op or b'K')!=1: raise OSError()
+                    pulse=time.monotonic()+15
+                    until=pulse+160
+                except OSError:
+                    keep=False
+                if op in (b'W',b'R'): keep=False
         # Poll USB less often while draining the serial channel.
         if fd is None or time.monotonic()>=next_check:
             state=mode()
@@ -42,6 +68,9 @@ with (out/'serial.log').open('wb') as log:
         if state!=last:
             print(round(time.monotonic()-start,1),state,flush=True)
             last=state
+        if ack and state=='0830:8051 Pre 3 bootie':
+            print('Direct bootie USB returned',flush=True)
+            sys.exit(0)
         if state=='0830:8052 Pre 3 webOS':
             print('webOS USB returned',flush=True)
             sys.exit(0)
@@ -59,10 +88,22 @@ with (out/'serial.log').open('wb') as log:
                     log.write(buf)
                     log.flush()
                     recent=(recent+buf)[-8192:]
+                    if stage=='system' and not requested and b'\nPRE3_CONTROL\n' in recent:
+                        requested=True
+                        if '--stay' in flags:
+                            sp.run(['tools/system-result','serial'],check=True)
+                            keep=True
+                            print('Monitoring Android. Use recover or webos.',flush=True)
+                        elif '--recover' in flags:
+                            sp.run(['tools/system-result','serial'],check=True)
+                            if os.write(fd,b'R')!=1: raise OSError()
+                        else: os.write(fd,b'W')
+                    if requested and b'PRE3_RECOVER\n' in recent: ack=True
                     if ready and ready in recent:
                         ready=None
                         transfer(fd,payload)
             except OSError as err:
+                keep=False
                 print('Serial disconnected:',type(err).__name__,flush=True)
                 os.close(fd)
                 fd=None

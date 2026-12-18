@@ -17,4 +17,46 @@ s=re.sub(r'^    start (console|adbd)$','',s,flags=re.M)
 s=re.sub(r'^    (?:restorecon_recursive |(?:chmod|chown) .* /sys/power/state).*$', '',s,flags=re.M)
 s+='\non property:sys.boot_completed=1\n    write /data/pre3-ready 1\n'
 s=s.replace('    critical\n','')
+s+='''    start awake
+
+service awake /system/bin/sh /system/bin/svc power stayon usb
+    disabled
+    oneshot
+
+on property:sys.rib.wifi=1
+    start ribwifi
+
+service ribwifi /system/bin/sh /system/bin/svc wifi enable
+    disabled
+    oneshot
+
+service wpa_supplicant /system/bin/sh /system/rib/rib-wpa.sh
+    class main
+    group wifi inet net_admin net_raw
+    disabled
+    oneshot
+
+service dhcpcd_wlan0 /system/bin/dhcpcd -ABKL
+    class main
+    disabled
+    oneshot
+
+service iprenew_wlan0 /system/bin/dhcpcd -n
+    class main
+    disabled
+    oneshot
+
+service ribtone /system/bin/app_process /system/bin RibTone
+    user system
+    group audio
+    setenv CLASSPATH /system/rib/tone.jar
+    disabled
+    oneshot
+'''
+s=s.replace('on post-fs-data\n','''on post-fs-data
+    mkdir /data/system 0775 system system
+    symlink /data/misc/wifi/wlan0 /data/system/wpa_supplicant
+''').replace('    chmod 0660 /data/misc/wifi/wpa_supplicant.conf','''    mkdir /data/misc/wifi/wlan0 0770 wifi wifi
+    mkdir /data/misc/wifi/sockets 0770 wifi wifi
+    mkdir /data/misc/dhcp 0770 dhcp dhcp''')
 (root/'test.rc').write_text(s)

@@ -10,23 +10,66 @@
 #include <sys/mount.h>
 #include <sys/ioctl.h>
 #include <linux/loop.h>
+#include <linux/reboot.h>
+#include <sys/syscall.h>
+#include <poll.h>
 #include <linux/fb.h>
 #include "serial-report.h"
+#include "rib-link.h"
+#include <signal.h>
 #include "stream-receive.h"
 
 static void restart(void) {
     reboot(RB_AUTOBOOT);
     for(;;) pause();
 }
-static void timer(unsigned seconds){
+static pid_t boot_guard,system_guard;
+static void renew(int sig){alarm(55);}
+static void expired(int sig){restart();}
+static pid_t timer(unsigned seconds){
     pid_t p=fork();
     if(p<0) restart();
-    if(!p){sleep(seconds);restart();}
+    if(!p){
+        signal(SIGUSR1,renew);
+        signal(SIGALRM,expired);
+        alarm(seconds);
+        for(;;)pause();
+    }
+    return p;
 }
 static void run(char **argv){
     pid_t p=fork();
     if(!p){execv(argv[0],argv);perror(argv[0]);_exit(127);}
     if(p>0)waitpid(p,NULL,0);
+}
+static int number(const char *path){
+    FILE *f=fopen(path,"r");
+    int n=-9999;
+    if(f){if(fscanf(f,"%d",&n)!=1)n=-9999;fclose(f);}
+    return n;
+}
+#define A6 "/sys/bus/i2c/devices/0-0031/"
+static void battery(void){
+    printf("PRE3_GAUGE percent=%d uv=%d temp=%d ua=%d\n",
+        number(A6 "getpercent"),number(A6 "getvoltage"),number(A6 "gettemp"),number(A6 "getcurrent"));
+    run((char *[]){"/system/bin/dumpsys","battery",NULL});
+}
+static void wireless(void){
+    int f=open("/system/rib/ar6000.ko",O_RDONLY);
+    struct stat st;
+    if(f<0||fstat(f,&st)||st.st_size<=0||st.st_size>8000000)_exit(1);
+    char *m=malloc(st.st_size);
+    if(!m||read(f,m,st.st_size)!=st.st_size)_exit(2);
+    close(f);
+    int r=syscall(SYS_init_module,m,st.st_size,"ifname=wlan0");
+    printf("PRE3_WLAN module=%d errno=%d\n",r,r?errno:0);
+    free(m);
+    if(!r){
+        for(int i=0;i<20 && access("/sys/class/net/wlan0",F_OK);i++)sleep(1);
+        if(!access("/sys/class/net/wlan0",F_OK))
+            run((char *[]){"/system/bin/setprop","sys.rib.wifi","1",NULL});
+    }
+    _exit(0);
 }
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
@@ -34,12 +77,40 @@ static void observe(void){
     setenv("PATH","/system/bin",1);
     sleep(6);
     printf("PRE3_LIGHT %d\n",light());
-    sleep(26);
+    int real=!access(A6 "getpercent",R_OK);
+    int radio=0;
+    pid_t touch=real?fork():-1;
+    if(!touch){
+        setenv("TP_CONFIG","/system/rib/panel.xml",1);
+        int err=open("/data/panel-log",O_WRONLY|O_CREAT|O_TRUNC,0600);
+        if(err>=0){dup2(err,2);close(err);}
+        execl("/system/rib/ld","ld","--library-path","/system/rib/lib","/system/rib/touch",NULL);
+        _exit(127);
+    }
+    sleep(5);
+    if(real)printf("PRE3_EARLY panel=%d\n",!access("/sys/class/input/event3",F_OK));
+    sleep(21);
+    if(!access(A6 "getpercent",R_OK)){
+        int status=0;
+        int ended=touch>0?waitpid(touch,&status,WNOHANG):-1;
+        printf("PRE3_HARDWARE touch=%d status=%d wlan0=%d eth0=%d pcm=%d\n",ended,status,
+              !access("/sys/class/net/wlan0",F_OK),!access("/sys/class/net/eth0",F_OK),!access("/dev/snd/pcmC0D0p",F_OK));
+        FILE *f=fopen("/data/panel-log","r");
+        if(f){
+            char l[240];
+            for(int i=0;i<90 && fgets(l,sizeof l,f);i++)
+                if(strstr(l,"Error") || strstr(l,"ailed") || strstr(l,"error") || strstr(l,"PRE3_") || strstr(l,"Touchpanel"))
+                    printf("PANEL %s",l);
+            fclose(f);
+        }
+    }
     printf("PRE3_COMPLETED=%d\n",access("/data/pre3-ready",F_OK)==0);
     run((char *[]){"/system/bin/service","list",NULL});
+    battery();
+    run((char *[]){"/system/bin/dumpsys","input",NULL});
     run((char *[]){"/system/bin/ps",NULL});
     run((char *[]){"/system/bin/dumpsys","window","windows",NULL});
-    run((char *[]){"/system/bin/logcat","-d","-v","brief","*:E","ActivityManager:I",NULL});
+    run((char *[]){"/system/bin/logcat","-d","-v","brief","*:S","ActivityManager:I","RibAudio:I","AndroidRuntime:E",NULL});
     run((char *[]){"/system/bin/screencap","-p","/data/test.png",NULL});
     FILE *f=fopen("/data/test.png","rb");
     if(f){
@@ -50,16 +121,50 @@ static void observe(void){
         fclose(f);
         puts("\nPRE3_END_PNG");
     }
-    sleep(15);
+    if(!access(A6 "getpercent",R_OK)){
+        sleep(6);
+        battery();
+        link_report();
+        puts("PRE3_CONTROL");
+        for(int i=0;i<45;i++){
+            struct pollfd p={1,POLLIN,0};
+            int n=poll(&p,1,1000);
+            if(n<0 || (n>0 && !(p.revents&POLLIN)))break;
+            if(n>0){
+                char c;
+                if(read(1,&c,1)!=1 || c=='W')break;
+                if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
+                    radio=1;
+                    if(!fork())wireless();
+                }
+                if(c=='K' && !access("/data/pre3-ready",F_OK)){
+                    int level=number(A6 "getpercent"),temp=number(A6 "gettemp");
+                    if(level<20||level>100||temp<0||temp>=40)break;
+                    kill(boot_guard,SIGUSR1);kill(system_guard,SIGUSR1);
+                    i=0;
+                    printf("PRE3_ALIVE percent=%d temp=%d panel=%d\n",level,temp,touch>0 && waitpid(touch,NULL,WNOHANG)==0);
+                    printf("PRE3_RADIO wlan0=%d eth0=%d\n",!access("/sys/class/net/wlan0",F_OK),!access("/sys/class/net/eth0",F_OK));
+                    link_report();
+                }
+                if(c=='R' && !access("/data/pre3-ready",F_OK)){
+                    puts("PRE3_RECOVER");
+                    sleep(1);
+                    syscall(SYS_reboot,LINUX_REBOOT_MAGIC1,LINUX_REBOOT_MAGIC2,
+                            LINUX_REBOOT_CMD_RESTART2,"recover");
+                    break;
+                }
+            }
+        }
+    } else sleep(15);
     restart();
 }
 int main(void){
-    timer(230);
+    boot_guard=timer(280);
     if(mount("proc","/proc","proc",0,NULL)||mount("sysfs","/sys","sysfs",0,NULL))restart();
     if(access("/payload",F_OK))serial_start();else setbuf(stdout,NULL);
     int rc=receive();
     if(rc){printf("PRE3_RX_ERROR %d\n",rc);sleep(1);restart();}
-    timer(90);
+    system_guard=timer(110);
     fcntl(1,F_SETFL,0);
     mknod("/dev/loop0",S_IFBLK|0600,makedev(7,0));
     int f=open("/payload",O_RDONLY),loop=open("/dev/loop0",O_RDONLY);
