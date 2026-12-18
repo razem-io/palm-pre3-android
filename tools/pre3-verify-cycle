@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Check physical Pre 3 evidence separately from QEMU and webOS USB enumeration."""
+from pathlib import Path
+import hashlib, re, subprocess as sp, sys
+
+if len(sys.argv)!=2 or sys.argv[1] not in ('stream','canvas'):
+    sys.exit('Usage: pre3-verify-cycle stream|canvas')
+stage=sys.argv[1]
+root=Path(__file__).resolve().parents[1]
+folder=root/'out/pre3'/stage
+cycle=(root/'out'/f'{stage}-cycle.log').read_text()
+serial=(folder/'serial.log').read_text().replace('\r','')
+payload=(folder/'payload').read_bytes()
+def require(text, markers):
+    lines=text.splitlines()
+    for marker in markers:
+        if marker not in lines:
+            sys.exit('Missing evidence: '+marker)
+        lines=lines[lines.index(marker)+1:]
+require(cycle,['U-Boot checksums and embedded files verified '+hashlib.sha256((folder/'Pre3-RAM.uImage').read_bytes()).hexdigest(),
+               'Pre 3 bootie ready','novacom exit 0','Payload sent '+str(len(payload)),'webOS USB returned'])
+require(serial,['PRE3_SERIAL_START','Binder v7   OK','Binder probe status 0','Service IPC OK',
+                'PRE3_RECEIVE '+hashlib.sha256(payload).hexdigest(),'PRE3_HASH_OK','PRE3_TRANSFER 0',
+                'PRE3_GUEST_OK Dalvik','PRE3_KERNEL 2.6.32.9-palm-rib','PRE3_ARCH armv7l','Dalvik      OK'])
+probe=re.search(r'^PRE3_IPC_OK pre3.probe (\d+) -> (\d+)$',serial,re.M)
+if not probe or int(probe[2])!=1+int(probe[1]): sys.exit('Binder challenge failed')
+if stage=='canvas':
+    require(serial,['PRE3_FRAMEWORK_OK android.net.Uri android.util.Base64','PRE3_CANVAS_RAW_OK',
+                    'PRE3_CANVAS_EXIT 0','PRE3_BITMAP_OK','PRE3_PANEL blank=0 pan=0 lcd=40 pixels=384000/384000'])
+sp.run([root/'tools/pre3-frame',folder/'serial.log'],check=True)
+print('Verified',stage,'on Pre 3. Check webOS and manifests separately.')

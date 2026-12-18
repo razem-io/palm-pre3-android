@@ -169,3 +169,14 @@ Die Canvas-Demo nutzt Androids Grafikbibliothek und einen eigenen direkten Ausga
 `PYTHONDONTWRITEBYTECODE=1 tools/test-pre3-transfer` setzt die erzeugten Dateien payload und manifest.h in den Verzeichnissen stream und canvas voraus. Der Test kompiliert den Empfänger mit dem lokalen C-Compiler und verwendet ein Pseudoterminal auf dem Mac. Nur die Ausgabepfade werden in ein temporäres Verzeichnis umgeleitet. Die Dateiquelle des QEMU-Tests ist deaktiviert. Der Sender wartet auf die Anforderung mit dem erwarteten Hash. Der Empfänger prüft die Binärdaten und schreibt die Dateien, ohne die Android-Programme auszuführen. Damit werden kurze Schreibvorgänge und die bidirektionale Kommunikation getestet. Die tatsächliche USB-Verbindung und der Qualcomm-Kernel bleiben separate Hardwaretests.
 
 Am 18.12.2026 brauchte der erste Sender für 9.068.108 Bytes 26,33 Sekunden und überschritt bei 40.646.388 Bytes das 70-Sekunden-Limit. Nach Umstellung der Pausen auf tatsächlich übertragene Bytes waren beide Prüfungen in 13,42 und 58,89 Sekunden erfolgreich. Die Werte hängen vom Host und vom Pseudoterminal ab.
+
+### Hardwareergebnisse vom 18.12.2026
+
+Nach dem manuellen Neustart waren webOS und die 44 App-Manifeste erneut geprüft. Bei den folgenden automatischen RAM-Starts war der MMC-Blocktreiber deaktiviert. Es wurde kein Flash-Befehl benutzt.
+
+| Variante | Übertragung nach Kernelstart | Befund | webOS USB nach Übertragung des Kernels |
+| --- | ---: | --- | ---: |
+| stream, 18:06:14 | 9.068.108 Bytes | Dalvik, Binder v7 und Dienstaufruf auf ARMv7 mit 2.6.32.9-palm-rib | 59,7 s |
+| canvas, 18:08:08 | 40.646.388 Bytes | app_process, Android-Framework und Canvas, 384.000 von 384.000 Panelpixeln stimmten | 81,2 s |
+
+Beide verwendeten die oben genannten Image-Hashes. Das Telefon bestätigte beide Paketprüfsummen. Nach beiden Versuchen wurden Nova-WR-Mantaray und derselbe webOS-Kernel erkannt, die Pfade und MD5-Werte aller 44 App-Manifeste stimmten. Der Vergleich erfasst keine laufenden App-Datenbanken. Die Canvas-Ausgabe benutzt einen eigenen Kopiervorgang in den Bildspeicher. Die übertragenen Screenshots sind in out/pre3/stream/serial.png und out/pre3/canvas/serial.png abgelegt. Mit `tools/pre3-verify-cycle stream` und `tools/pre3-verify-cycle canvas` lassen sich die lokalen Protokolle und Bildprüfsummen nachprüfen.
