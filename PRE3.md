@@ -327,3 +327,14 @@ PRE3_HOME prüft KEYCODE_HOME über Androids input-Kommando. 1 steht für die Te
 Image `4481ead6f2d3164a73b9dd72c184f080d8a7461764962aa3471fafb7837940bb` erreichte auf dem Pre 3 56 Matrixzustände, 28 Down, 28 Up und exakte Textübereinstimmung. 3 von 28 Bildern brauchten über 50 ms, der langsamste Durchlauf bis zum Ende von onDraw 160 ms. Das bestätigt eine Verzögerung auch ohne mechanische Eingabe. In QEMU und auf dem Gerät blieb die Test-App beim ersten KEYCODE_HOME aktiv. Nach device_provisioned=1 wechselte der Fokus zum Launcher.
 
 Mit dem Folgeimage startet der Befehl `keys` im aktiven --stay-Terminal eine weitere Test-App-Instanz. Nur vom unbenutzten Launcher aus ausführen. Nach dem festen Test tippt Android die Mitte der Home-Schaltfläche (240,764) in der Navigationsleiste (y=728 bis 799) an. PRE3_HOME_TAP soll 1,2,2 liefern. PRE3_PHASE trennt das erste Bild von späteren und misst die Dauer von EditText.onDraw separat. Der Test berührt keine Speicherpartition. System- und Eingabedaten bleiben im RAM.
+
+Image `fde95480be9fe074b192971ea8034b791e12ce661bf2ef296a350d5836b68fcb` hat den Emulator und vier reale Durchläufe bestanden. Alle 112 Drück- und 112 Freigabeereignisse sowie vier vollständige Textvergleiche waren korrekt. Alle drei Tipps auf Home brachten den Launcher zurück. Die Angaben sind Millisekunden ab dem Zeitstempel im Treiber bis zum Ende von EditText.onDraw. Die letzte Spalte misst nur die Laufzeit des Zeichnens im Feld.
+
+| Durchlauf | Erstes Bild | Weitere Bilder maximal | Weitere über 50 ms | Zeichnen maximal |
+| --- | ---: | ---: | ---: | ---: |
+| Direkt nach Start | 170 | 116 | 2 | 6 |
+| Wiederholung | 42 | 42 | 0 | 3 |
+| WLAN-Scan aktiv | 52 | 28 | 0 | 3 |
+| WLAN-Scan aktiv | 62 | 43 | 0 | 13 |
+
+Für die ursprünglichen Aussetzer bleibt der Vergleich mit echten Eingaben wichtig. Die künstlichen Zustände haben feste Abstände und überspringen das elektrische Scannen. Das aktive WLAN war bei den beiden letzten Durchläufen nicht mit einem Zugangspunkt verbunden.
