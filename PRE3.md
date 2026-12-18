@@ -27,7 +27,7 @@ Erst die Prüfsummen in jedem Sicherungsverzeichnis mit `shasum -a 256 -c SHA256
 
 Für einzelne Apps zuerst Verzeichnis, Paket, Dienste, Rechte und zugehörige Daten in einer isolierten Umgebung abgleichen. Dateien der verschlüsselten und entschlüsselten Ansichten nicht mischen. Die Anmeldung an abgeschalteten Diensten, Lizenzen und die tatsächliche Neuinstallation sind durch eine Dateisicherung nicht garantiert.
 
-`tools/pre3-doctor` lädt den [webOS Doctor für Pre 3 WR 2.2.4](https://archive.org/details/webOSDoctors) und prüft die Archivprüfsumme sowie die ZIP-Struktur. Es startet keine Java-Anwendung. Das Paket ist ein Werkswiederherstellungsweg und kann Daten löschen. Es stellt die individuellen Apps und Einstellungen nicht wieder her. Eine Wiederherstellung am Gerät wurde nicht durchgeführt.
+`tools/pre3-doctor` lädt den [webOS Doctor für Pre 3 WR 2.2.4](https://archive.org/details/webOSDoctors) und prüft die Archivprüfsumme sowie die ZIP-Struktur. Es startet keine Java-Anwendung. `tools/pre3-match VERZEICHNIS` vergleicht Build-Kennung, boot.bin, Kernel und Kernel-Konfiguration im Paket mit der Gerätesicherung. Das Paket ist ein Werkswiederherstellungsweg und kann Daten löschen. Es stellt die individuellen Apps und Einstellungen nicht wieder her. Eine Wiederherstellung am Gerät wurde nicht durchgeführt.
 
 ## Offline-Entwicklung
 

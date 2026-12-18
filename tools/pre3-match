@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Compare archived HP firmware against backed-up files. No Java or device access."""
+import sys, tarfile, zipfile
+from pathlib import Path
+folder=Path(sys.argv[1])
+doctor=folder.parent/'recovery/webosdoctorp224mantawr.jar'
+targets={'boot/uImage-2.6.32.9-palm-rib','boot/config-2.6.32.9-palm-rib','boot/boot.bin','etc/palm-build-info'}
+with zipfile.ZipFile(doctor) as z, tarfile.open(fileobj=z.open('resources/webOS.tar'),mode='r|') as t, tarfile.open(folder/'boot.tar') as b:
+    for m in t:
+        if not m.name.endswith('.rootfs.tar.gz'): continue
+        with tarfile.open(fileobj=t.extractfile(m),mode='r|gz') as fs:
+            for f in fs:
+                key=f.name.removeprefix('./')
+                if key not in targets or not f.isfile(): continue
+                data=fs.extractfile(f).read()
+                if key.startswith('boot/'):
+                    if data!=b.extractfile(key).read(): raise ValueError(key)
+                else:
+                    for line in (b'PRODUCT_VERSION_STRING=HP webOS 2.2.4',b'BUILDNAME=Nova-WR-Mantaray'):
+                        if line not in data.splitlines() or line not in (folder/'device.txt').read_bytes().splitlines():
+                            raise ValueError(key)
+                print(key,'OK')
+                targets.remove(key)
+if targets: raise ValueError('Missing firmware files',targets)
