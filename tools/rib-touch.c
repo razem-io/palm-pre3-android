@@ -70,19 +70,30 @@ static void panel(void){
     if(rc || !xy[0] || !xy[1])return;
     if(setup()){perror("PRE3_UINPUT");return;}
     puts("PRE3_PANEL_READY");
-    int down=0,seen=0;
+    int down=0,seen=0,valid=0,missing=0;
+    int px=0,py=0,lastx=0,lasty=0;
     for(;;){
         usleep(8000);
         int n=*count;
-        if(n>0 && n<=10){
-            int x=*(volatile int*)xy[0],y=*(volatile int*)xy[1];
-            if(x<0 || x>479 || y<0 || y>799)continue;
+        int x=*(volatile int*)xy[0],y=*(volatile int*)xy[1];
+        if(n>0 && n<=10 && *count==n && x>=0 && x<480 && y>=0 && y<800){
+            missing=0;
+            /* The plugin updates its output in another thread. Accept a new
+             * point only after two nearby samples, including on first down.
+             * A consistent drag still passes after one sample of latency. */
+            int stable=valid && abs(x-px)<=64 && abs(y-py)<=64;
+            px=x;py=y;valid=1;
+            if(!stable)continue;
             if(!down)emit(EV_KEY,BTN_TOUCH,1);
+            else if(abs(x-lastx)<=6 && abs(y-lasty)<=6)continue;
+            lastx=x;lasty=y;
             emit(EV_ABS,ABS_X,x);emit(EV_ABS,ABS_Y,y);down=1;
-        }else if(down){
+        }else{
+            valid=0;
+            if(!down || ++missing<2)continue;
             emit(EV_KEY,BTN_TOUCH,0);down=0;
             if(!seen++){int f=open("/data/contact",O_CREAT|O_EXCL|O_WRONLY,0600);if(f>=0)close(f);}
-        }else continue;
+        }
         emit(EV_SYN,SYN_REPORT,0);
     }
 }

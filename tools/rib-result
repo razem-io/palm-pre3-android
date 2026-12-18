@@ -8,12 +8,20 @@ data=(a+b.partition(b'PRE3_END_PNG\n')[2]).decode(errors='replace')
 if 'KeyLayoutFile: /system/usr/keylayout/rib-keypad.kl' not in data: sys.exit('Missing layout')
 reports=data.split('PRE3_GAUGE ')[1:]
 if len(reports)<2:sys.exit('Need two reports')
-for block in reports:
+for i,block in enumerate(reports):
     def field(name):
         return int(re.search(r'\b'+name+r'[:=] *(-?\d+)',block)[1])
     percent=field('percent')
+    # BatteryService is sampled every 5 s. Allow one degree of lag only
+    # when the next raw reading stays there and Android catches up.
+    temp_ok=field('temperature')==10*field('temp')
+    if not temp_ok and abs(field('temperature')-10*field('temp'))==10 and i+1<len(reports):
+        nxt=reports[i+1]
+        temp_ok=(f"temp={field('temp')} " in nxt and
+                 f"temperature: {10*field('temp')}\n" in nxt)
+        if temp_ok:print("Temperature converged on next sample")
     if not (0<=percent<=100 and field('level')==percent and 'USB powered: true' in block
-        and field('temperature')==10*field('temp') and field('uv')>0
+        and temp_ok and field('uv')>0
         and abs(field('voltage')-field('uv')//1000)<=50):sys.exit('A6 mismatch')
     print('A6 and Android',percent,'%',field('temperature')/10,'C',field('voltage'),'mV')
 if 'PRE3_PANEL_READY' in data and '/system/usr/idc/Rib_Panel.idc' in data: print('Panel registered')

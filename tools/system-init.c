@@ -71,13 +71,26 @@ static void radio_diag(void){
 static void wireless(void){
     puts("PRE3_WLAN_BEGIN");
     int f=open("/system/rib/ar6000.ko",O_RDONLY);
-    struct stat st;
-    if(f<0||fstat(f,&st)||st.st_size<=0||st.st_size>8000000)_exit(1);
-    char *m=malloc(st.st_size);
-    if(!m||read(f,m,st.st_size)!=st.st_size)_exit(2);
+    if(f<0){perror("PRE3_WLAN_OPEN");_exit(1);}
+    off_t size=lseek(f,0,SEEK_END);
+    if(size<=0||size>8000000||lseek(f,0,SEEK_SET)!=0){
+        printf("PRE3_WLAN_SIZE bytes=%ld errno=%d\n",(long)size,errno);
+        _exit(1);
+    }
+    char *m=malloc(size);
+    if(!m){perror("PRE3_WLAN_ALLOC");_exit(2);}
+    for(off_t done=0;done<size;){
+        ssize_t n=read(f,m+done,size-done);
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0){
+            printf("PRE3_WLAN_READ bytes=%ld errno=%d\n",(long)done,n<0?errno:0);
+            _exit(2);
+        }
+        done+=n;
+    }
     close(f);
-    puts("PRE3_WLAN_LOAD");
-    int r=syscall(SYS_init_module,m,st.st_size,"ifname=wlan0");
+    printf("PRE3_WLAN_LOAD bytes=%ld\n",(long)size);
+    int r=syscall(SYS_init_module,m,size,"ifname=wlan0");
     printf("PRE3_WLAN module=%d errno=%d\n",r,r?errno:0);
     free(m);
     if(!r){
