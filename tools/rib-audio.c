@@ -5,11 +5,14 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <sound/asound.h>
 #include <hardware/audio.h>
 #include "asoundlib.h"
 extern int __android_log_print(int,const char*,const char*,...);
 #define LOG(...) __android_log_print(4,"RibAudio",__VA_ARGS__)
-struct out { struct audio_stream_out stream; struct pcm *pcm; struct mixer *mix; };
+struct out { struct audio_stream_out stream; struct pcm *pcm; struct mixer *mix; int active,linked; };
 /* Playback subset of Mantaray msm_media_case. Keep boost off and volume low. */
 static int control(struct mixer *m,const char *name,int a,int b){
     struct mixer_ctl *c=mixer_get_ctl_by_name(m,name);
@@ -32,20 +35,47 @@ static int route(struct mixer *m){
         control(m,"DAC1 Switch",1,1) ||
         control(m,"Speaker Switch",1,0);
 }
+/* The Palm MSM mixer consumes all three integers in ONE write. */
+static int stream_route(int enable){
+    int fd=open("/dev/snd/controlC0",O_RDWR);
+    if(fd<0)return -1;
+    struct snd_ctl_elem_info stream={.id.numid=2},speaker={.id.numid=32};
+    int r=-1;
+    if(!ioctl(fd,SNDRV_CTL_IOCTL_ELEM_INFO,&stream) &&
+       !ioctl(fd,SNDRV_CTL_IOCTL_ELEM_INFO,&speaker) &&
+       !strcmp((char*)stream.id.name,"Stream") && stream.count==3 &&
+       !strcmp((char*)speaker.id.name,"media_back_speaker_rx")){
+        struct snd_ctl_elem_value v={.id=stream.id};
+        v.value.integer.value[0]=5; /* HOSTPCM_STREAM_ID */
+        v.value.integer.value[1]=22; /* numid minus the ten fixed slots */
+        v.value.integer.value[2]=enable;
+        r=ioctl(fd,SNDRV_CTL_IOCTL_ELEM_WRITE,&v);
+    }
+    close(fd);
+    return r;
+}
 static int standby(struct audio_stream *s){
     struct out *o=(void*)s;
-    if(o->mix){control(o->mix,"Speaker Switch",0,0);mixer_close(o->mix);o->mix=NULL;}
+    if(o->mix)control(o->mix,"Speaker Switch",0,0);
     if(o->pcm){pcm_close(o->pcm);o->pcm=NULL;}
+    if(o->linked){stream_route(0);o->linked=0;}
+    if(o->active){control(o->mix,"media_back_speaker_rx",0,0);o->active=0;}
+    if(o->mix){mixer_close(o->mix);o->mix=NULL;}
     return 0;
 }
 static ssize_t play(struct audio_stream_out *s,const void *data,size_t bytes){
     struct out *o=(void*)s;
-    if(access("/data/rib-audio",F_OK)){usleep(bytes*1000/176);return -EAGAIN;}
+    if(access("/data/rib-audio",F_OK)){usleep(bytes*1000/192);return -EAGAIN;}
     if(!o->pcm){
-        struct pcm_config cfg={.rate=44100,.channels=2,.format=PCM_FORMAT_S16_LE,
+        struct pcm_config cfg={.rate=48000,.channels=2,.format=PCM_FORMAT_S16_LE,
             .period_size=2400,.period_count=2,.start_threshold=2400};
         o->mix=mixer_open(0);
         if(!o->mix){LOG("No mixer");goto fail;}
+        LOG("Routing rear speaker");
+        if(control(o->mix,"media_back_speaker_rx",1,0))goto fail;
+        o->active=1;
+        if(stream_route(1)<0){LOG("MSM route failed");goto fail;}
+        o->linked=1;
         if(route(o->mix))goto fail;
         o->pcm=pcm_open(0,0,PCM_OUT,&cfg);
         if(!o->pcm || !pcm_is_ready(o->pcm)){
@@ -63,9 +93,9 @@ static ssize_t play(struct audio_stream_out *s,const void *data,size_t bytes){
     }
     LOG("Write failed %s",pcm_get_error(o->pcm));
 fail:
-    standby(&s->common);usleep(bytes*1000/176);return -EIO;
+    standby(&s->common);usleep(bytes*1000/192);return -EIO;
 }
-static uint32_t rate(const struct audio_stream *s){return 44100;}
+static uint32_t rate(const struct audio_stream *s){return 48000;}
 static size_t size(const struct audio_stream *s){return 9600;}
 static audio_channel_mask_t channels(const struct audio_stream *s){return AUDIO_CHANNEL_OUT_STEREO;}
 static audio_format_t format(const struct audio_stream *s){return AUDIO_FORMAT_PCM_16_BIT;}
@@ -74,7 +104,7 @@ static int params(struct audio_stream *s,const char *k){return 0;}
 static char *query(const struct audio_stream *s,const char *k){return strdup("");}
 static int effect(const struct audio_stream *s,effect_handle_t h){return 0;}
 static int dump(const struct audio_stream *s,int f){return 0;}
-static uint32_t latency(const struct audio_stream_out *s){return 109;}
+static uint32_t latency(const struct audio_stream_out *s){return 100;}
 static int volume(struct audio_stream_out *s,float a,float b){return -ENOSYS;}
 static int position(const struct audio_stream_out *s,uint32_t *p){return -ENOSYS;}
 static int timestamp(const struct audio_stream_out *s,int64_t *p){return -ENOSYS;}
@@ -82,7 +112,7 @@ static int output(struct audio_hw_device *dev,audio_io_handle_t h,audio_devices_
                   audio_output_flags_t flags,struct audio_config *cfg,struct audio_stream_out **stream){
     struct out *o=calloc(1,sizeof *o);
     if(!o)return -ENOMEM;
-    cfg->sample_rate=44100;cfg->channel_mask=AUDIO_CHANNEL_OUT_STEREO;cfg->format=AUDIO_FORMAT_PCM_16_BIT;
+    cfg->sample_rate=48000;cfg->channel_mask=AUDIO_CHANNEL_OUT_STEREO;cfg->format=AUDIO_FORMAT_PCM_16_BIT;
     o->stream=(struct audio_stream_out){.common={.get_sample_rate=rate,.get_buffer_size=size,
         .get_channels=channels,.get_format=format,.standby=standby,.dump=dump,.get_device=device,
         .set_parameters=params,.get_parameters=query,.add_audio_effect=effect,.remove_audio_effect=effect},

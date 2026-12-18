@@ -16,6 +16,7 @@ docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" -v "$PWD/tools:/src:
 mkdir /tree /rootfs
 cd /tree
 tar xf /guest/api16/files.tar
+sed -i "s/sampling_rates 44100$/sampling_rates 48000/" etc/audio_policy.conf
 mkdir -p app media rib usr/idc
 cp /guest/hal/audio.primary.default.so lib/hw/
 cp /guest/hal/audio.primary.default.so lib/hw/audio.primary.goldfish.so

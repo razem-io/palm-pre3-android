@@ -16,6 +16,7 @@
 #include <linux/fb.h>
 #include "serial-report.h"
 #include "rib-link.h"
+#include "rib-events.h"
 #include <signal.h>
 #include "stream-receive.h"
 
@@ -54,13 +55,28 @@ static void battery(void){
         number(A6 "getpercent"),number(A6 "getvoltage"),number(A6 "gettemp"),number(A6 "getcurrent"));
     run((char *[]){"/system/bin/dumpsys","battery",NULL});
 }
+#include <sys/klog.h>
+static void radio_diag(void){
+    static char logbuf[65536];
+    int n=klogctl(3,logbuf,sizeof logbuf-1);
+    if(n<=0)return;
+    logbuf[n]=0;
+    /* Only report fixed diagnostic flags from the kernel ring. */
+    printf("PRE3_DRIVER module=%d init=%d sdio=%d fw=%d unknown=%d oops=%d timeout=%d\n",
+        !access("/sys/module/ar6000",F_OK),!!strstr(logbuf,"ar6000_init_module"),
+        !!strstr(logbuf,"SDIO card"),!!strstr(logbuf,"ath6k/"),
+        !!strstr(logbuf,"Unknown symbol"),!!strstr(logbuf,"Internal error:"),
+        !!strstr(logbuf,"timed out"));
+}
 static void wireless(void){
+    puts("PRE3_WLAN_BEGIN");
     int f=open("/system/rib/ar6000.ko",O_RDONLY);
     struct stat st;
     if(f<0||fstat(f,&st)||st.st_size<=0||st.st_size>8000000)_exit(1);
     char *m=malloc(st.st_size);
     if(!m||read(f,m,st.st_size)!=st.st_size)_exit(2);
     close(f);
+    puts("PRE3_WLAN_LOAD");
     int r=syscall(SYS_init_module,m,st.st_size,"ifname=wlan0");
     printf("PRE3_WLAN module=%d errno=%d\n",r,r?errno:0);
     free(m);
@@ -89,6 +105,7 @@ static void observe(void){
     }
     sleep(5);
     if(real)printf("PRE3_EARLY panel=%d\n",!access("/sys/class/input/event3",F_OK));
+    if(real && !fork())count_contacts();
     sleep(21);
     if(!access(A6 "getpercent",R_OK)){
         int status=0;
@@ -133,6 +150,16 @@ static void observe(void){
             if(n>0){
                 char c;
                 if(read(1,&c,1)!=1 || c=='W')break;
+                if(c=='A' && !access("/data/pre3-ready",F_OK)){
+                    int gate=open("/data/rib-audio",O_CREAT|O_EXCL|O_WRONLY,0644);
+                    if(gate>=0){
+                        close(gate);
+                        puts("PRE3_AUDIO_REQUEST");
+                        run((char *[]){"/system/bin/setprop","sys.rib.tone","1",NULL});
+                        sleep(4);
+                        run((char *[]){"/system/bin/logcat","-d","-v","brief","*:S","RibAudio:I",NULL});
+                    }
+                }
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
                     radio=1;
                     if(!fork())wireless();
@@ -145,6 +172,8 @@ static void observe(void){
                     printf("PRE3_ALIVE percent=%d temp=%d panel=%d\n",level,temp,touch>0 && waitpid(touch,NULL,WNOHANG)==0);
                     printf("PRE3_RADIO wlan0=%d eth0=%d\n",!access("/sys/class/net/wlan0",F_OK),!access("/sys/class/net/eth0",F_OK));
                     link_report();
+                    contact_report();
+                    if(radio)radio_diag();
                 }
                 if(c=='R' && !access("/data/pre3-ready",F_OK)){
                     puts("PRE3_RECOVER");

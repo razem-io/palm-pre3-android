@@ -6,7 +6,7 @@ import android.util.Log;
 /** One quiet fade-in/fade-out test through Android's mixer. No recording. */
 public class RibTone {
     public static void main(String[] args) throws Exception {
-        int rate = 44100;
+        int rate = 48000;
         int n = 24000;
         short[] pcm = new short[n*2];
         for (int i=0; i<n; i++) {

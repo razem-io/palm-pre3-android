@@ -17,3 +17,12 @@ for block in reports:
         and abs(field('voltage')-field('uv')//1000)<=50):sys.exit('A6 mismatch')
     print('A6 and Android',percent,'%',field('temperature')/10,'C',field('voltage'),'mV')
 if 'PRE3_PANEL_READY' in data and '/system/usr/idc/Rib_Panel.idc' in data: print('Panel registered')
+alive=re.findall(r'^PRE3_ALIVE percent=(\d+) temp=(\d+) panel=(\d+)$',data,re.M)
+if alive:
+    print('USB keepalives',len(alive),'panel alive',sum(x[2]=='1' for x in alive))
+contacts=re.findall(r'^PRE3_CONTACT down=(\d+) up=(\d+) dropped=(\d+)$',data,re.M)
+if contacts:
+    down,up,dropped=map(int,contacts[-1])
+    print('Touch down',down,'up',up,'lost sync',dropped)
+    if dropped or up>down or down-up>1:sys.exit('Inconsistent evdev counters')
+    if down and down==up:print('Touch press/release balanced. UI action requires separate verification.')
