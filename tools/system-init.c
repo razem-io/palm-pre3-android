@@ -120,13 +120,30 @@ static void check_audio_controls(void){
     for(int i=0;i<60 && access("/data/rib-check",R_OK);i++)usleep(100000);
     printf("PRE3_AUDIO_CHECK invalid_mask=%d\n",number("/data/rib-check"));
 }
+#define PCM_PHASE "/sys/module/snd_pcm/parameters/rib_phase"
+static int set_phase(char value){
+    int fd=open(PCM_PHASE,O_WRONLY);
+    if(fd<0)return 0;
+    int ok=write(fd,&value,1)==1;
+    close(fd);
+    return ok;
+}
 static void silent_path(void){
     if(!mixer_probe() || number("/data/rib-check")!=0){
         puts("PRE3_PATH no verified controls");return;
     }
+    if(!access("/data/rib-stage",F_OK) || !set_phase('9') || number(PCM_PHASE)!=9){
+        puts("PRE3_PATH trace unavailable");return;
+    }
+    int phase=9;
     run((char *[]){"/system/bin/setprop","sys.rib.path","1",NULL});
     int last=0;
     for(int i=0;i<400 && access("/data/rib-path",R_OK);i++){
+        int observed=number(PCM_PHASE);
+        if(observed>0 && observed<=19 && observed!=phase){
+            printf("PRE3_PCM phase=%d\n",observed);
+            phase=observed;
+        }
         int stage=number("/data/rib-stage");
         if(stage>=1 && stage<=9 && stage!=last){
             printf("PRE3_PATH stage=%d\n",stage);
@@ -134,6 +151,7 @@ static void silent_path(void){
         }
         usleep(25000);
     }
+    set_phase('0');
     printf("PRE3_PATH result=%d\n",number("/data/rib-path"));
 }
 static void timing_report(void){

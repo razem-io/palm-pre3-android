@@ -1,0 +1,148 @@
+--- a/sound/core/pcm_native.c
++++ b/sound/core/pcm_native.c
+@@ -19,4 +19,18 @@
+  *
+  */
++
++#include <linux/module.h>
++#include <linux/delay.h>
++/* RAM-only, opt in once via the observer. All sites are in the sleepable
++ * open path, outside spinlocks. No sample data or kernel addresses. */
++static int rib_phase;
++module_param(rib_phase, int, 0600);
++void rib_pcm_step(int step)
++{
++    if (!rib_phase)
++        return;
++    rib_phase = step;
++    msleep(120);
++}
+ 
+ #include <linux/mm.h>
+@@ -1997,4 +2011,5 @@
+ 	int err;
+ 
++	rib_pcm_step(4);
+ 	err = snd_pcm_attach_substream(pcm, stream, file, &substream);
+ 	if (err < 0)
+@@ -2005,4 +2020,5 @@
+ 	}
+ 
++	rib_pcm_step(5);
+ 	err = snd_pcm_hw_constraints_init(substream);
+ 	if (err < 0) {
+@@ -2011,4 +2027,5 @@
+ 	}
+ 
++	rib_pcm_step(6);
+ 	if ((err = substream->ops->open(substream)) < 0)
+ 		goto error;
+@@ -2016,4 +2033,5 @@
+ 	substream->hw_opened = 1;
+ 
++	rib_pcm_step(18);
+ 	err = snd_pcm_hw_constraints_complete(substream);
+ 	if (err < 0) {
+@@ -2022,4 +2040,5 @@
+ 	}
+ 
++	rib_pcm_step(19);
+ 	*rsubstream = substream;
+ 	return 0;
+@@ -2070,4 +2089,5 @@
+ 	struct snd_pcm *pcm;
+ 
++	rib_pcm_step(1);
+ 	pcm = snd_lookup_minor_data(iminor(inode),
+ 				    SNDRV_DEVICE_TYPE_PCM_PLAYBACK);
+@@ -2094,4 +2114,5 @@
+ 		goto __error1;
+ 	}
++	rib_pcm_step(2);
+ 	err = snd_card_file_add(pcm->card, file);
+ 	if (err < 0)
+@@ -2105,4 +2126,5 @@
+ 	mutex_lock(&pcm->open_mutex);
+ 	while (1) {
++		rib_pcm_step(3);
+ 		err = snd_pcm_open_file(file, pcm, stream, &pcm_file);
+ 		if (err >= 0)
+--- a/sound/soc/soc-core.c
++++ b/sound/soc/soc-core.c
+@@ -22,4 +22,5 @@
+ 
+ #include <linux/module.h>
++extern void rib_pcm_step(int step);
+ #include <linux/moduleparam.h>
+ #include <linux/init.h>
+@@ -363,7 +364,9 @@
+ 	int ret = 0;
+ 
++	rib_pcm_step(7);
+ 	mutex_lock(&pcm_mutex);
+ 
+ 	/* startup the audio subsystem */
++	rib_pcm_step(8);
+ 	if (cpu_dai->ops->startup) {
+ 		ret = cpu_dai->ops->startup(substream, cpu_dai);
+@@ -375,4 +378,5 @@
+ 	}
+ 
++	rib_pcm_step(9);
+ 	if (platform->pcm_ops->open) {
+ 		ret = platform->pcm_ops->open(substream);
+@@ -383,4 +387,5 @@
+ 	}
+ 
++	rib_pcm_step(14);
+ 	if (codec_dai->ops->startup) {
+ 		ret = codec_dai->ops->startup(substream, codec_dai);
+@@ -392,4 +397,5 @@
+ 	}
+ 
++	rib_pcm_step(15);
+ 	if (machine->ops && machine->ops->startup) {
+ 		ret = machine->ops->startup(substream);
+@@ -449,4 +455,5 @@
+ 	}
+ 
++	rib_pcm_step(16);
+ 	snd_pcm_limit_hw_rates(runtime);
+ 	if (!runtime->hw.rates) {
+@@ -489,4 +496,5 @@
+ 	cpu_dai->active++;
+ 	codec_dai->active++;
++	rib_pcm_step(17);
+ 	card->codec->active++;
+ 	mutex_unlock(&pcm_mutex);
+--- a/sound/soc/msm/msm7kv2-pcm.c
++++ b/sound/soc/msm/msm7kv2-pcm.c
+@@ -21,4 +21,5 @@
+ #include <linux/err.h>
+ #include <linux/module.h>
++extern void rib_pcm_step(int step);
+ #include <linux/moduleparam.h>
+ #include <linux/time.h>
+@@ -399,4 +400,5 @@
+ 
+ 	MM_DBG("\n");
++	rib_pcm_step(10);
+ 	prtd = alloc_msm_audio();
+ 	if (prtd == NULL) {
+@@ -413,8 +415,10 @@
+ 		prtd->device_events = AUDDEV_EVT_DEV_RDY |
+ 				AUDDEV_EVT_DEV_RLS;
++		rib_pcm_step(11);
+ 		prtd->source = msm_snddev_route_dec(prtd->session_id);
+ 		MM_ERR("Register device event listener\n");
+ 
+ 		get_msm_audio(prtd);
++		rib_pcm_step(12);
+ 		ret = auddev_register_evt_listner(prtd->device_events,
+ 				AUDDEV_CLNT_DEC, prtd->session_id,
+@@ -464,4 +468,5 @@
+ 		}
+ 	}
++	rib_pcm_step(13);
+ 	prtd->substream = substream;
+ 	ret = snd_pcm_hw_constraint_list(runtime, 0,

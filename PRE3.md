@@ -338,3 +338,9 @@ Image `fde95480be9fe074b192971ea8034b791e12ce661bf2ef296a350d5836b68fcb` hat den
 | WLAN-Scan aktiv | 62 | 43 | 0 | 13 |
 
 Für die ursprünglichen Aussetzer bleibt der Vergleich mit echten Eingaben wichtig. Die künstlichen Zustände haben feste Abstände und überspringen das elektrische Scannen. Das aktive WLAN war bei den beiden letzten Durchläufen nicht mit einem Zugangspunkt verbunden.
+
+### PCM öffnen
+
+keys3 erreichte bei stummem Lautsprecher die Stufen 1 bis 4, aber keine Rückkehr aus open vor dem USB-Abbruch. Das Originalsystem meldet AIF1 als PCM 0 und verwendet device=hw:0 im PulseAudio-Sink. Nach der automatischen Rückkehr waren alle 44 App-Manifeste unverändert. Die Zeit bis zum Abbruch ist mit dem 15-Sekunden-Paniktimeout vereinbar. Sie beweist die Ursache nicht.
+
+Der RAM-Patch rib-pcm fügt im Schlafkontext des Öffnens eine optional aktivierte Diagnose ein. Ohne Aktivierung keine Wartezeit. Nur nach erfolgreichem mixer erlaubt path einmal pro Start die stumme Prüfung. Phase 1 bis 4 stehen für den ALSA-Einstieg und das Binden des Substreams, 5 für die Vorbereitung der Beschränkungen, 6 bis 9 für den Übergang in ASoC, 10 bis 13 für den MSM-Treiber, 14 bis 17 für Codec und Formatabgleich, 18 und 19 für die abschließende ALSA-Prüfung und Rückkehr. Pro Phase werden 120 ms zum Auslesen eingeräumt. tools/rib-path-result prüft Stufen, Phasen, Rückgabewert und nachfolgendes Lebenszeichen. Der Test sendet keine Samples.
