@@ -100,6 +100,20 @@ static void wireless(void){
     }
     _exit(0);
 }
+#include <sound/asound.h>
+/* Never activate the DSP from the diagnostic process. Validate the
+ * control IDs against the running RAM kernel before enabling any route. */
+static void mixer_probe(void){
+    int fd=open("/dev/snd/controlC0",O_RDONLY);
+    if(fd<0){perror("PRE3_MIXER");return;}
+    struct snd_ctl_elem_info stream={.id.numid=2},speaker={.id.numid=32};
+    int a=!ioctl(fd,SNDRV_CTL_IOCTL_ELEM_INFO,&stream) &&
+          !strcmp((char*)stream.id.name,"Stream") && stream.count==3;
+    int b=!ioctl(fd,SNDRV_CTL_IOCTL_ELEM_INFO,&speaker) &&
+          !strcmp((char*)speaker.id.name,"media_back_speaker_rx");
+    printf("PRE3_MIXER stream=%d speaker=%d\n",a,b);
+    close(fd);
+}
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
@@ -163,16 +177,7 @@ static void observe(void){
             if(n>0){
                 char c;
                 if(read(1,&c,1)!=1 || c=='W')break;
-                if(c=='A' && !access("/data/pre3-ready",F_OK)){
-                    int gate=open("/data/rib-audio",O_CREAT|O_EXCL|O_WRONLY,0644);
-                    if(gate>=0){
-                        close(gate);
-                        puts("PRE3_AUDIO_REQUEST");
-                        run((char *[]){"/system/bin/setprop","sys.rib.tone","1",NULL});
-                        sleep(4);
-                        run((char *[]){"/system/bin/logcat","-d","-v","brief","*:S","RibAudio:I",NULL});
-                    }
-                }
+                if(c=='M')mixer_probe();
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
                     radio=1;
                     if(!fork())wireless();

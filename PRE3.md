@@ -254,3 +254,12 @@ Der Lauf input4 bestätigte einen einzelnen Tipp mit einem vollständigen evdev-
 ### WLAN-Hardwarelauf input5
 
 Das Startimage `9980c0df8ca0aa547ec56f37c869e3184a6b5aa33846f9ed0aec72ea83d6db07` wurde direkt aus bootie übernommen. Der Wechsel aus dem laufenden Android input4 dauerte 13,2 Sekunden. Nach dem expliziten Befehl wifi meldete der Kernel erfolgreichen Modulstart, SDIO und Firmwareaktivität. wlan0 erschien und der lokale Supplicant antwortete mit PONG. Eine Netzverbindung, eine IP-Adresse und Datenverkehr sind damit noch nicht bestätigt. tools/rib-result input5 prüft den gesicherten Stand. Beim Start wurden 100 Prozent, 4148 mV und erst 32, dann 33 °C sowohl am A6 als auch im BatteryService gemessen. Die Firmware- und Kalibrierdateien verbleiben lokal.
+
+Im Hardwaretest input5 traf der bestätigte einzelne Tipp auf OK beim Drücken das Rechteck, beim Loslassen lag der zuletzt gemeldete Punkt außerhalb. Der Filter in rib-motion.h verlangt drei unterschiedliche Bewegungen außerhalb einer kleinen Ruhezone, bevor Android einen Wischvorgang sieht. Der lokale Test prüft ruhende Finger, einen wiederholten Sprung, eine Wischbewegung und einen Ausreißer am Ende.
+
+```sh
+cc -Wall -Werror tools/test-rib-motion.c -o out/test-rib-motion
+out/test-rib-motion
+```
+
+Der Befehl tone ist nach dem Neustartversuch deaktiviert. Stattdessen fragt mixer ausschließlich die ALSA-Metadaten der beiden erwarteten Bedienelemente über einen schreibgeschützt geöffneten Control-Deskriptor ab. PRE3_NETWORK meldet nur, ob Scanergebnisse vorhanden sind und ob der Supplicant nach der Verbindung eine IP-Adresse meldet. Der Test übermittelt keine Netzwerknamen und keine Adressen.

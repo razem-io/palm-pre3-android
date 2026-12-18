@@ -2,6 +2,7 @@
  * No Luna, sockets, contact traces, files or firmware update requests. */
 #include <stdio.h>
 #include <stdlib.h>
+#include "rib-motion.h"
 #include <unistd.h>
 #include <stdint.h>
 #include <fcntl.h>
@@ -71,6 +72,7 @@ static void panel(void){
     if(setup()){perror("PRE3_UINPUT");return;}
     puts("PRE3_PANEL_READY");
     int down=0,seen=0,valid=0,missing=0;
+    struct motion m={0};
     int px=0,py=0,lastx=0,lasty=0;
     for(;;){
         usleep(8000);
@@ -84,8 +86,10 @@ static void panel(void){
             int stable=valid && abs(x-px)<=64 && abs(y-py)<=64;
             px=x;py=y;valid=1;
             if(!stable)continue;
-            if(!down)emit(EV_KEY,BTN_TOUCH,1);
-            else if(abs(x-lastx)<=6 && abs(y-lasty)<=6)continue;
+            if(!down){
+                m=(struct motion){x,y,0,0};
+                emit(EV_KEY,BTN_TOUCH,1);
+            }else if(!moving(&m,x,y,lastx,lasty))continue;
             lastx=x;lasty=y;
             emit(EV_ABS,ABS_X,x);emit(EV_ABS,ABS_Y,y);down=1;
         }else{
