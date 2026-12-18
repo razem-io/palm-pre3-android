@@ -15,13 +15,14 @@ public class CanvasProbe {
     }
     public static void main(String[] args) throws Exception {
         AndroidSmoke.main(args);
+        boolean device=args.length==1 && "panel".equals(args[0]);
         Bitmap b = Bitmap.createBitmap(480,800,Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         c.drawColor(0xff112331);
         int mint=0xff86e8c9, white=0xfff1f8fa, grey=0xffadc3d0;
         text(c,"HP PRE 3     /     ARMv7",32,62,20,mint,true);
         text(c,"Android 4.1.2",30,162,52,white,true);
-        text(c,"Grafiktest im Emulator",32,206,25,grey,false);
+        text(c,device ? "Grafiktest im RAM" : "Grafiktest im Emulator",32,206,25,grey,false);
         pen.setColor(mint);
         c.drawRect(32,252,116,259,pen);
         String[] labels={"Laufzeit","Grafik","Bildgröße"};
@@ -33,6 +34,18 @@ public class CanvasProbe {
         }
         text(c,"JELLY BEAN     /     API 16",32,744,19,mint,true);
         if(b.getPixel(40,255)!=mint || b.getPixel(0,0)!=0xff112331) throw new AssertionError();
+        if(device){
+            int[] row=new int[480];
+            java.io.DataOutputStream file=new java.io.DataOutputStream(
+                new java.io.BufferedOutputStream(new java.io.FileOutputStream("/data/frame.argb")));
+            for(int y=0;y<800;y++) {
+                b.getPixels(row,0,480,0,y,480,1);
+                for(int pixel:row) file.writeInt(pixel);
+            }
+            file.close();
+            System.out.println("PRE3_CANVAS_RAW_OK");
+            return;
+        }
         ByteArrayOutputStream os=new ByteArrayOutputStream();
         if(!b.compress(Bitmap.CompressFormat.PNG,100,os)) throw new AssertionError();
         String data=Base64.encodeToString(os.toByteArray(),Base64.NO_WRAP);

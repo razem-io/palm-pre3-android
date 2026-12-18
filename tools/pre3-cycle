@@ -4,8 +4,8 @@ import hashlib, os, select, subprocess as sp, sys, time, tty
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
-if len(sys.argv)!=3 or sys.argv[1] not in ('display','serial','stream'):
-    sys.exit('Usage: pre3-cycle display|serial|stream VERIFIED_SHA256')
+if len(sys.argv)!=3 or sys.argv[1] not in ('display','serial','stream','canvas'):
+    sys.exit('Usage: pre3-cycle display|serial|stream|canvas VERIFIED_SHA256')
 stage,digest=sys.argv[1:]
 out=Path('out/pre3')/stage
 sp.run(['tools/check-pre3-ram','--'+stage],check=True)
@@ -15,7 +15,7 @@ def mode():
     return sp.check_output(['tools/usb'],text=True,timeout=4).strip()
 def ports():
     return set(Path('/dev').glob('cu.usbmodem*'))
-payload=(out/'payload').read_bytes() if stage=='stream' else None
+payload=(out/'payload').read_bytes() if stage in ('stream','canvas') else None
 ready=b'PRE3_RECEIVE '+hashlib.sha256(payload).hexdigest().encode()+b'\n' if payload else None
 def transfer(port):
     deadline=time.monotonic()+70

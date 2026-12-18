@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest="$PWD/out/pre3/canvas"
+mkdir -p "$dest"
+javac --release 8 -cp out/pre3/android.jar -d "$dest" tools/{CanvasProbe,AndroidSmoke,Smoke}.java
+(cd "$dest" && java -cp ../dx.jar com.android.dx.command.Main --dex --output=probe.jar Smoke.class AndroidSmoke.class CanvasProbe.class)
+RAM_OUTPUT="$dest" tools/ram-pack --framework --boot --canvas
+mv "$dest/ram.tar" "$dest/full.tar"
+RAM_OUTPUT="$dest" tools/ram-pack --boot
+tools/stream-pack --canvas

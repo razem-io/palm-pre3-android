@@ -5,6 +5,7 @@ folder=.
 tests=('PRE3_GUEST_OK Dalvik' 'PRE3_ARCH armv7l' 'Dalvik +OK')
 case "${1:-}" in
     --display) folder=display; tests=('PRE3_SERIAL_START');;
+    --canvas) folder=canvas; tests+=('PRE3_HASH_OK' 'PRE3_TRANSFER 0' 'PRE3_FRAMEWORK_OK' 'PRE3_CANVAS_RAW_OK' 'PRE3_BITMAP_OK');;
     --stream) folder=stream; tests+=('PRE3_HASH_OK' 'PRE3_TRANSFER 0');;
     --serial) folder=serial;;
     "") ;;
@@ -13,10 +14,10 @@ esac
 log="out/pre3/$folder/armv7.log"
 tools/check-pre3-ram "$@" --extract
 initrd=verified.cpio
-if [[ $folder == stream ]]; then
+if [[ $folder == stream || $folder == canvas ]]; then
     # Append a test-only file to the guest initramfs to exercise the receiver.
     initrd=emulated.cpio
-    (cd out/pre3/stream && { cat verified.cpio; echo payload | cpio -o -H newc; } >emulated.cpio)
+    (cd "out/pre3/$folder" && { cat verified.cpio; echo payload | cpio -o -H newc; } >emulated.cpio)
 fi
 grep -qx 'CONFIG_VMSPLIT_2G=y' out/pre3/realview.config
 docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" webos-android:gingerbread \

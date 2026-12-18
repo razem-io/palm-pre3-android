@@ -78,6 +78,10 @@ static int run(char **argv) {
     if(pid<0 || waitpid(pid,&status,0)<0) return -1;
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
+#ifdef CANVAS_TEST
+#include <arpa/inet.h>
+#include "canvas-panel.h"
+#endif
 static void result(const char *label,int y,int ok) {
     char row[32];
     snprintf(row,sizeof(row),"%-11s %s",label,ok?"OK":"ERROR");
@@ -132,7 +136,12 @@ int main(void) {
     int vm=run((char *[]){"/system/bin/dalvikvm","-Xint:portable","-Xmx16m","-classpath","/smoke.jar","Smoke",NULL});
     result("Dalvik",400,vm==0);
 #endif
+#ifdef CANVAS_TEST
+    alarm(60);
+    panel_test();
+#else
     report("Restart in 12 s",650,0xffd0ecee);
+#endif
     sleep(12);
     restart(0);
 }

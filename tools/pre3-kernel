@@ -13,7 +13,7 @@ if [[ ${1:-} == --ram ]]; then
     tools/prepare-binder
     tools/ram-pack --vm --boot
     mode=ram
-elif [[ ${1:-} == --stream || ${1:-} == --display || ${1:-} == --serial ]]; then
+elif [[ ${1:-} == --canvas || ${1:-} == --stream || ${1:-} == --display || ${1:-} == --serial ]]; then
     mode=ram
     stage=${1#--}
     output="$output/$stage"
@@ -21,7 +21,9 @@ elif [[ ${1:-} == --stream || ${1:-} == --display || ${1:-} == --serial ]]; then
     cp out/pre3/config "$output/config"
     tools/prepare-binder
     cp -R out/pre3/binder-api "$output/"
-    if [[ $stage == serial ]]; then
+    if [[ $stage == canvas ]]; then
+        tools/canvas-pack
+    elif [[ $stage == serial ]]; then
         tools/icu-test-pack
         RAM_OUTPUT="$output" tools/ram-pack --boot --vm --small-icu
     else
@@ -37,7 +39,7 @@ elif [[ ${1:-} == --mini15 ]]; then
 elif [[ ${1:-} == --mini ]]; then
     mode=mini
 fi
-git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e STAGE="$stage" -v "$PWD/tools/stream-receive.h:/stream-receive.h:ro" -v "$PWD/tools/serial-report.h:/serial-report.h:ro" -e MODE="$mode" -e DELAY="$delay" -v "$PWD/tools/mini-init.S:/mini.S:ro" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/tools/ram-binder.c:/probe.c:ro" -v "$output:/out" webos-android:pre3 bash -ec '
+git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e STAGE="$stage" -v "$PWD/tools/canvas-panel.h:/canvas-panel.h:ro" -v "$PWD/tools/stream-receive.h:/stream-receive.h:ro" -v "$PWD/tools/serial-report.h:/serial-report.h:ro" -e MODE="$mode" -e DELAY="$delay" -v "$PWD/tools/mini-init.S:/mini.S:ro" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/tools/ram-binder.c:/probe.c:ro" -v "$output:/out" webos-android:pre3 bash -ec '
 tar xf -
 sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
@@ -54,7 +56,8 @@ if test "$MODE" != kernel; then
     flags=""
     if test "$STAGE" != base; then
         flags="-DSERIAL_TEST"
-        if test "$STAGE" = stream; then
+        if test "$STAGE" = stream || test "$STAGE" = canvas; then
+            if test "$STAGE" = canvas; then flags="$flags -DCANVAS_TEST"; fi
             flags="$flags -DSTREAM_TEST -I/out"
             grep "^#define SHA256_" include/crypto/sha.h >/sha-kernel.h
             sed -n "/^struct sha256_state {/,/^};/p" include/crypto/sha.h >>/sha-kernel.h

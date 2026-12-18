@@ -17,6 +17,12 @@ if '--vm' in sys.argv or '--framework' in sys.argv:
         jars+=['core-junit','bouncycastle','ext','framework']
     for jar in jars:
         files.update(['framework/'+jar+ext for ext in ('.jar','.odex')])
+if '--canvas' in sys.argv:
+    files.update(['bin/app_process','bin/logcat','lib/libandroid_runtime.so',
+                  'etc/system_fonts.xml','etc/fallback_fonts.xml'])
+    for jar in ['android.policy','services','apache-xml']:
+        files.update('framework/'+jar+ext for ext in ('.jar','.odex'))
+    files.update('fonts/'+f.name for f in (base/'system/fonts').glob('Roboto*.ttf') if not f.is_symlink())
 if '--boot' in sys.argv: files.add('bin/servicemanager')
 # Read DT_NEEDED from the exact SDK version instead of guessing libraries.
 deps=sp.check_output(['docker','run','--rm','--network','none','-v',f'{base}/system:/system:ro','webos-android:pre3','sh','-ec',
@@ -42,6 +48,12 @@ with tarfile.open(dest/'ram.tar','w',format=tarfile.USTAR_FORMAT) as t:
         entry.mode=0o644
         entry.mtime=1356998400
         t.addfile(entry,io.BytesIO(data))
+    if '--canvas' in sys.argv:
+        data=(dest/'probe.jar').read_bytes()
+        m=tarfile.TarInfo('system/framework/probe.jar')
+        m.mode=0o644
+        m.size=len(data)
+        t.addfile(m,io.BytesIO(data))
     for name in ['launch','smoke.jar']+['system/'+s for s in files]:
         f=(base if name.startswith('system/') else out)/name
         if '--small-icu' in sys.argv and name=='system/usr/icu/icudt48l.dat':
