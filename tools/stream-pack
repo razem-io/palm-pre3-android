@@ -3,8 +3,9 @@
 from pathlib import Path
 import sys, hashlib, re, tarfile
 base=Path(__file__).resolve().parents[1]/'out/pre3'
-canvas='--canvas' in sys.argv
-out=base/('canvas' if canvas else 'stream')
+layers='--layers' in sys.argv
+canvas='--canvas' in sys.argv or layers
+out=base/('layers' if layers else 'canvas' if canvas else 'stream')
 out.mkdir(exist_ok=True)
 entries=[]
 with tarfile.open(out/'ram.tar') as small,tarfile.open((out/'full.tar' if canvas else base/'serial/ram.tar')) as full:
@@ -16,7 +17,7 @@ with tarfile.open(out/'ram.tar') as small,tarfile.open((out/'full.tar' if canvas
             if small.extractfile(m.name).read()!=full.extractfile(m).read():
                 raise ValueError(m.name)
             continue
-        if not m.isfile() or not re.fullmatch('system/(bin|lib|usr/icu|framework|fonts|etc)/[A-Za-z0-9_.+-]+',m.name) or '..' in m.name:
+        if not m.isfile() or not re.fullmatch('system/(bin|lib|usr/icu|framework|fonts|etc|lib/hw|lib/egl)/[A-Za-z0-9_.+-]+',m.name) or '..' in m.name:
             raise ValueError(m.name)
         entries.append('    {"/%s",%d,0%o},'%(m.name,m.size,m.mode))
         payload.extend(full.extractfile(m).read())

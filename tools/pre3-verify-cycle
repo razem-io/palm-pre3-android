@@ -3,8 +3,8 @@
 from pathlib import Path
 import hashlib, re, subprocess as sp, sys
 
-if len(sys.argv)!=2 or sys.argv[1] not in ('stream','canvas'):
-    sys.exit('Usage: pre3-verify-cycle stream|canvas')
+if len(sys.argv)!=2 or sys.argv[1] not in ('stream','canvas','layers'):
+    sys.exit('Usage: pre3-verify-cycle stream|canvas|layers')
 stage=sys.argv[1]
 root=Path(__file__).resolve().parents[1]
 folder=root/'out/pre3'/stage
@@ -27,5 +27,24 @@ if not probe or int(probe[2])!=1+int(probe[1]): sys.exit('Binder challenge faile
 if stage=='canvas':
     require(serial,['PRE3_FRAMEWORK_OK android.net.Uri android.util.Base64','PRE3_CANVAS_RAW_OK',
                     'PRE3_CANVAS_EXIT 0','PRE3_BITMAP_OK','PRE3_PANEL blank=0 pan=0 lcd=40 pixels=384000/384000'])
+if stage=='layers':
+    require(serial,['Service SurfaceFlinger: found','PRE3_LAYERS_POSTED'])
+    for layer in ['Pre3Background','Pre3Status']:
+        if not re.search(r'^\+ Layer [^\n]+\('+layer+r'\)',serial,re.M):
+            sys.exit('SurfaceFlinger did not list '+layer)
+    rate=re.search(r'refresh-rate\s*:\s*([0-9.]+) fps',serial)
+    events=re.search(r'events-delivered: (\d+)',serial)
+    if not rate or not 59<float(rate[1])<61 or not events or not int(events[1]):
+        sys.exit('No usable VSYNC timing')
+    fmt=re.search(r'^PRE3_FMT 480 800 ([1245])$',serial,re.M)
+    if not fmt: sys.exit('Missing or invalid Android screenshot')
+    size=2 if fmt[1]=='4' else 4
+    require(serial,[f'PRE3_CAPTURE {12+480*800*size}',fmt[0],'PRE3_COMPOSITOR lcd=40'])
+    samples=dict(re.findall(r'^PRE3_SAMPLE (\d+) ([0-9a-f]{8})$',serial,re.M))
+    if set(samples)!={'300','350','400','450','500'} or not (
+            samples['300']==samples['500']!=samples['350']==samples['400']==samples['450']):
+        sys.exit('Foreground and background samples do not match')
+    if fmt[1]=='2' and (samples['300'][-6:]!='312311' or samples['350'][-6:]!='c9e886'):
+        sys.exit('Unexpected RGBX colors')
 sp.run([root/'tools/pre3-frame',folder/'serial.log'],check=True)
 print('Verified',stage,'on Pre 3. Check webOS and manifests separately.')

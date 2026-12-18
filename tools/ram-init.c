@@ -82,6 +82,9 @@ static int run(char **argv) {
 #include <arpa/inet.h>
 #include "canvas-panel.h"
 #endif
+#ifdef LAYER_TEST
+#include "surface-test.h"
+#endif
 static void result(const char *label,int y,int ok) {
     char row[32];
     snprintf(row,sizeof(row),"%-11s %s",label,ok?"OK":"ERROR");
@@ -139,6 +142,13 @@ int main(void) {
 #ifdef CANVAS_TEST
     alarm(60);
     panel_test();
+#elif defined(LAYER_TEST)
+    alarm(70);
+    setenv("BOOTCLASSPATH","/system/framework/core.jar:/system/framework/core-junit.jar:/system/framework/bouncycastle.jar:/system/framework/ext.jar:/system/framework/framework.jar:/system/framework/android.policy.jar:/system/framework/services.jar:/system/framework/apache-xml.jar",1);
+    mkdir("/data/local",0755);mkdir("/data/local/tmp",0755);
+    mknod("/dev/random",S_IFCHR|0444,makedev(1,9));
+    mknod("/dev/zero",S_IFCHR|0666,makedev(1,5));
+    surface_test();
 #else
     report("Restart in 12 s",650,0xffd0ecee);
 #endif

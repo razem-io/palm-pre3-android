@@ -23,10 +23,13 @@ if '--canvas' in sys.argv:
     for jar in ['android.policy','services','apache-xml']:
         files.update('framework/'+jar+ext for ext in ('.jar','.odex'))
     files.update('fonts/'+f.name for f in (base/'system/fonts').glob('Roboto*.ttf') if not f.is_symlink())
+if '--layers' in sys.argv:
+    files.update(['bin/service','bin/dumpsys','bin/screencap','bin/surfaceflinger',
+                  'lib/egl/egl.cfg','lib/egl/libGLES_android.so','lib/hw/gralloc.default.so'])
 if '--boot' in sys.argv: files.add('bin/servicemanager')
 # Read DT_NEEDED from the exact SDK version instead of guessing libraries.
 deps=sp.check_output(['docker','run','--rm','--network','none','-v',f'{base}/system:/system:ro','webos-android:pre3','sh','-ec',
-                      'cd /system; arm-linux-gnueabi-readelf -d bin/* lib/*.so'],text=True)
+                      'cd /system; arm-linux-gnueabi-readelf -d bin/* lib/*.so lib/egl/*.so lib/hw/*.so'],text=True)
 mapping={}
 for line in deps.splitlines():
     if line.startswith('File: '):
@@ -60,6 +63,7 @@ with tarfile.open(dest/'ram.tar','w',format=tarfile.USTAR_FORMAT) as t:
             f=dest/'icudt48l.dat'
         if not f.is_file() or f.is_symlink(): raise ValueError(f)
         data=f.read_bytes()
+        if name=='system/lib/egl/egl.cfg': data=b'0 0 android\n'
         m=tarfile.TarInfo(name)
         m.mode=0o755 if name=='launch' or '/bin/' in name else 0o644
         m.size=len(data)

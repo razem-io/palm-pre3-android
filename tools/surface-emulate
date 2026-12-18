@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+docker run --network none --rm -v "$PWD/out/pre3:/out" -v "$PWD/tools:/src:ro" webos-android:pre3 \
+    arm-linux-gnueabi-gcc -DSURFACE_TEST -static -Os -Wall -o /out/surface-init /src/graphics-init.c
+cd out/pre3
+javac --release 8 -cp android.jar -d . ../../tools/LayerProbe.java
+java -cp dx.jar com.android.dx.command.Main --dex --output=layer.jar LayerProbe.class
+docker run --network none --rm -v "$PWD:/guest:ro" webos-android:gingerbread sh -ec '
+mkdir /test
+cd /test
+mkdir -p dev/log data/dalvik-cache data/local/tmp sys proc tmp
+cp -R /guest/api16/system .
+tar xf /guest/api16/files.tar -C system bin/surfaceflinger bin/dumpsys bin/screencap
+printf "0 0 android\n" >system/lib/egl/egl.cfg
+chmod -R u+rwX,go+rX system
+cp /guest/surface-init init
+cp /guest/layer.jar .
+find . -print0 | cpio --null -o -H newc | gzip -1 >/initrd
+timeout 65 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 -nographic -no-reboot -nic none -kernel /guest/realview-zImage -initrd /initrd -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1 quiet"
+' >surface.log 2>&1
+grep -a 'Service SurfaceFlinger: found' surface.log
+grep -a PRE3_CAPTURE surface.log

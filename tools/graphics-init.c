@@ -15,6 +15,9 @@ static int run(char **argv){
     if(pid<0 || waitpid(pid,&status,0)<0) return 125;
     return WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);
 }
+#ifdef SURFACE_TEST
+#include "surface-test.h"
+#endif
 int main(void){
     if(getpid()!=1) return 125;
     mount("proc","/proc","proc",0,NULL);
@@ -41,10 +44,14 @@ int main(void){
     pid_t manager=fork();
     if(!manager){execl("/system/bin/servicemanager","servicemanager",(char*)NULL);_exit(127);}
     sleep(1);
+#ifdef SURFACE_TEST
+    surface_test();
+#else
     setenv("CLASSPATH","/probe.jar",1);
     int status=run((char *[]){"/system/bin/app_process","-Xint:portable","/system/bin","CanvasProbe",NULL});
     printf("Canvas exit %d\n",status);
     if(status) run((char *[]){"/system/bin/logcat","-d",NULL});
+#endif
     fflush(stdout);
     reboot(RB_AUTOBOOT);
     return 0;

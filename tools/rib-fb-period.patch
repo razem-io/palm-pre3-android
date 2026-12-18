@@ -1,0 +1,19 @@
+--- a/drivers/video/fbmem.c
++++ b/drivers/video/fbmem.c
+@@ -1047,0 +1048,7 @@
++		/* Rib MDDI uses a bus frequency in Hz internally. Report an
++		 * equivalent 60 Hz frame period through the fbdev ABI (ps).
++		 * The two zero-margin axes are 480 by 800, so one pixel
++		 * takes round(10^12 / (60 * 480 * 800)) picoseconds. */
++		if (var.xres == 480 && var.yres == 800 &&
++		    var.pixclock == 368640000)
++			var.pixclock = 43403;
+@@ -1056,0 +1064,4 @@
++		/* Never pass a userspace pixel period to the MDDI clock. */
++		if (info->var.xres == 480 && info->var.yres == 800 &&
++		    info->var.pixclock == 368640000)
++			var.pixclock = info->var.pixclock;
+@@ -1061,0 +1073,3 @@
++		if (!ret && var.xres == 480 && var.yres == 800 &&
++		    var.pixclock == 368640000)
++			var.pixclock = 43403;

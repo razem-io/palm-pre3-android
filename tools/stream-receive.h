@@ -41,6 +41,7 @@ static int receive(void) {
     puts("PRE3_HASH_OK");
     mkdir("/system/usr",0755);mkdir("/system/usr/icu",0755);mkdir("/system/framework",0755);
     mkdir("/system/fonts",0755);mkdir("/system/etc",0755);
+    mkdir("/system/lib/hw",0755);mkdir("/system/lib/egl",0755);
     unsigned offset=0;
     for(unsigned i=0;i<sizeof(manifest)/sizeof(*manifest);i++) {
         int f=open(manifest[i].name,O_WRONLY|O_CREAT|O_EXCL,manifest[i].mode);
