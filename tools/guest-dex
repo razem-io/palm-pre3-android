@@ -6,5 +6,6 @@ if [[ ! -f buildtools.zip ]]; then
 fi
 echo 'ea6f2f7103cd9da9ff0bdf6e37fbbba548fa4165  buildtools.zip' | shasum -c -
 unzip -p buildtools.zip '*/lib/dx.jar' > dx.jar
-javac --release 8 -d . ../../tools/Smoke.java
-java -cp dx.jar com.android.dx.command.Main --dex --output=smoke.jar Smoke.class
+unzip -p gingerbread.zip "*/android.jar" > android.jar
+javac --release 8 -cp android.jar -d . ../../tools/Smoke.java ../../tools/AndroidSmoke.java
+java -cp dx.jar com.android.dx.command.Main --dex --output=smoke.jar Smoke.class AndroidSmoke.class

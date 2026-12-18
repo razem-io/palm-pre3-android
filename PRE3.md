@@ -49,3 +49,42 @@ Der Linux-Build unterdrückt die zusätzliche Build-ID, damit die erste ARM-Star
 Der getrennte Test verwendet QEMUs VersatilePB mit ARM926, einen dafür gebauten Kernel und reguläre Dateien aus dem [Android SDK für API 10](https://dl.google.com/android/repository/android-2.3.3_r02.zip). Er führt Smoke.java als DEX in Dalvik aus. Erfolg bedeutet PRE3_GUEST_OK Dalvik und Status 0. Das ist ein Test der Laufzeit ohne Android-Oberfläche. Das Testprogramm für PID 1 ist ausschließlich für die virtuelle Maschine vorgesehen. Keine der Dateien aus der Emulation auf das Telefon flashen.
 
 Nächster Versuch nach der Sicherung ist ein unabhängiger, temporärer Startweg mit Protokollausgabe und Rückkehr zu webOS. Erst danach folgen Android-Start, Display, Touch, Tastatur und WLAN. Für Telefonie und neuere Android-Versionen gibt es noch keinen Funktionsnachweis.
+
+## Auf echter Hardware bestätigt
+
+Die Tests unter webOS verwenden den unveränderten Kernel 2.6.32.9-palm-rib. Die Programme laufen nativ auf ARMv7, ohne Emulator. Novacom überträgt die ausgewählten Dateien in ein neues Verzeichnis auf dem tmpfs unter /media/ram. Nach der Übertragung prüft das Skript die Prüfsumme. Der Starthelfer innerhalb von chroot entfernt die ergänzenden Gruppen und wechselt vor dem Android-Programm zu UID und GID 65534. Die Testdateien werden im finally-Block entfernt. Ein chroot ersetzt keine Sicherheitsisolierung für beliebige Apps. Nur die geprüften SDK-Dateien und das eigene Testprogramm verwenden.
+
+| Stand | Geprüft |
+|---|---|
+| Android 2.3.3 | In QEMU auf VersatilePB mit ARM926. Dalvik, Binder-Protokoll 7 und Abfrage des Service Managers funktionieren. |
+| Android 2.3.7 | Der SDK-Linker hat eine feste Adresse oberhalb des webOS-Benutzeradressraums. Kein Start am Gerät. |
+| Android 4.1.2 | Toolbox, Dalvik und DEX mit android.net.Uri und android.util.Base64 auf dem Pre 3 ausgeführt. |
+| Android 4.4.2 | Gleicher Test auf dem Pre 3 erfolgreich. Die Testumgebung liefert eine leere Property Area nach dem [Bionic-Format von KitKat](https://android.googlesource.com/platform/bionic/+/android-4.4.2_r1/libc/bionic/system_properties.c). |
+
+Die Klassen verarbeiten eine URI mit Umlaut und Sonderzeichen, kodieren und dekodieren sie und vergleichen den Text. Der Lauf gibt den Kernel und die Architektur der tatsächlichen Laufzeit aus. Die Android-Version stammt aus der jeweiligen SDK-Datei build.prop. Es wurden weder ein Android-Launcher noch eine APK-Installation, Touchscreen oder Telefonie getestet.
+
+### Reproduktion der einzelnen Prozesse
+
+Nach dem Offline-Build, mit temporär laufendem Novacom-Dienst und einem angeschlossenen Pre 3 im normalen webOS-Modus. Für dieselben Prüfsummen die [Google-Systemabbildliste](https://dl.google.com/android/repository/sys-img/android/sys-img2-1.xml) verwenden.
+
+```sh
+tools/guest-dex
+tools/pre3-sdk 16
+tools/pre3-unpack 16
+tools/ram-pack --framework
+tools/pre3-ram
+tools/pre3-sdk 19
+tools/pre3-unpack 19
+tools/ram-pack --framework --kitkat
+tools/pre3-ram
+```
+
+Die Option --trace protokolliert nur den eigens gestarteten Prozess in seinem temporären Testordner. Die Programme erfordern eine unveränderte lokale Build-Umgebung. Die extrahierten SDK-Dateien sind lokal und nicht zur Weitergabe vorgesehen.
+
+### Experimenteller eigenständiger Start
+
+`tools/pre3-kernel --ram` baut ein gesondertes Image für das Board Rib mit der ursprünglichen 2-GiB-Aufteilung und Android 4.1.2. Das eingebettete initramfs enthält ein minimales Startprogramm, den Android Service Manager, den Dienst-Client und Dalvik. CONFIG_MMC_BLOCK ist deaktiviert. Das Startprogramm mountet nur proc und sysfs, wertet Binder, den Service Manager und den DEX-Test aus und versucht die Ausgabe auf dem 480 × 800-Framebuffer. Nach 12 Sekunden Anzeige ist ein Neustart vorgesehen. Ein 75-Sekunden-Timer in PID 1 hilft nur, wenn der Kernel bereits weit genug gekommen ist.
+
+`tools/check-pre3-ram` prüft den U-Boot-Header und vergleicht den eingebetteten CPIO-Inhalt bytegenau mit den Build-Dateien. Nach einem erneuten Aufruf von ram-pack vor dieser Prüfung das ursprüngliche Paket mit `tools/ram-pack --vm --boot` wiederherstellen. `tools/pre3-emulate --ram-init` prüft dasselbe PID-1-Programm in QEMU mit dem Gastkernel und Android 2.3.3. Das Gastmodell bildet die echte Pre-3-Hardware nicht nach. In QEMU wurden die leere Dienstliste und der anschließende Neustart beobachtet.
+
+Das Image out/pre3/Pre3-RAM.uImage ist nicht auf dem Telefon gebootet. Der Bootloader, das Display und die Rückkehr zu webOS bleiben unbestätigt. Keine Installation oder Änderung der Bootpartition. Für den temporären Start muss jemand das Telefon vor Ort bedienen und beobachten können.

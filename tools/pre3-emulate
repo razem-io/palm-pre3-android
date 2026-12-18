@@ -2,15 +2,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 docker build -t webos-android:gingerbread - < Dockerfile.gingerbread
-docker run --rm --network none -i -v "$PWD/out/pre3:/guest:ro" webos-android:gingerbread sh -ec '
+init=guest-init
+if [[ ${1:-} == --ram-init ]]; then init=ram-init; fi
+docker run -e INIT="$init" --rm --network none -i -v "$PWD/out/pre3:/guest:ro" webos-android:gingerbread sh -ec '
 mkdir /test
 cd /test
 tar xf -
 mkdir bin dev proc sys data data/dalvik-cache tmp
-cp /guest/guest-init init
+cp "/guest/$INIT" init
 cp /guest/smoke.jar smoke.jar
 find . -print0 | cpio --null -o -H newc | gzip -1 >/initrd
-timeout 24 qemu-system-arm -audiodev none,id=snd0 -machine versatilepb -cpu arm926 -m 256 -nographic -no-reboot -nic none -kernel /guest/guest-zImage -initrd /initrd -append "console=ttyAMA0 rdinit=/init panic=-1"
+timeout 45 qemu-system-arm -audiodev none,id=snd0 -machine versatilepb -cpu arm926 -m 256 -nographic -no-reboot -nic none -kernel /guest/guest-zImage -initrd /initrd -append "console=ttyAMA0 rdinit=/init panic=-1"
 ' < out/pre3/system.tar | tee out/pre3/virt.log
 grep -aq 'PRE3_GUEST_OK Dalvik' out/pre3/virt.log
-grep -aq 'Dalvik status 0' out/pre3/virt.log
+if [[ $init == ram-init ]]; then
+    grep -aEq 'Service IPC +OK' out/pre3/virt.log
+    grep -aEq 'Dalvik +OK' out/pre3/virt.log
+else
+    grep -aq 'Dalvik status 0' out/pre3/virt.log
+    grep -aq 'Binder protocol 7' out/pre3/virt.log
+    grep -aq 'Service list status 0' out/pre3/virt.log
+fi
+
+grep -aq 'Found 0 services:' out/pre3/virt.log

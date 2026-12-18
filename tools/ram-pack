@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Build a regular-file-only Android subset from the locally verified SDK."""
+from pathlib import Path
+import struct,io,tarfile,subprocess as sp,sys
+root=Path(__file__).resolve().parents[1]
+out=root/'out/pre3'
+base=out/('api19' if '--kitkat' in sys.argv else 'api16')
+sp.run(['docker','run','--rm','--network','none','-v',f'{root}/tools/ram-launch.S:/launch.S:ro','-v',f'{out}:/out','webos-android:pre3','arm-linux-gnueabi-gcc','-static','-nostdlib','-Wl,--build-id=none','-o','/out/launch','/launch.S'],check=True)
+files={'bin/linker','bin/toolbox','build.prop'}
+if '--vm' in sys.argv or '--framework' in sys.argv:
+    files.update(['bin/dalvikvm','bin/dexopt','lib/libjavacore.so','lib/libnativehelper.so','lib/libdvm.so'])
+    files.update(str(f.relative_to(base/'system')) for f in (base/'system/usr/icu').glob('*.dat'))
+    jars=['core']
+    if '--framework' in sys.argv:
+        if base.name=='api19': jars+=['conscrypt','okhttp']
+        jars+=['core-junit','bouncycastle','ext','framework']
+    for jar in jars:
+        files.update(['framework/'+jar+ext for ext in ('.jar','.odex')])
+if '--boot' in sys.argv: files.update(['bin/service','bin/servicemanager'])
+# Read DT_NEEDED from the exact SDK version instead of guessing libraries.
+deps=sp.check_output(['docker','run','--rm','--network','none','-v',f'{base}/system:/system:ro','webos-android:pre3','sh','-ec',
+                      'cd /system; arm-linux-gnueabi-readelf -d bin/* lib/*.so'],text=True)
+mapping={}
+for line in deps.splitlines():
+    if line.startswith('File: '):
+        key=line[6:]
+        mapping[key]=set()
+    if '(NEEDED)' in line:
+        mapping[key].add('lib/'+line.split('[')[1].split(']')[0])
+while True:
+    before=len(files)
+    for name in list(files): files.update(mapping.get(name,()))
+    if len(files)==before: break
+files=sorted(files)
+with tarfile.open(out/'ram.tar','w',format=tarfile.USTAR_FORMAT) as t:
+    if base.name=='api19':
+        # Empty property area per Android 4.4.2 bionic/system_properties.c
+        data=struct.pack('<4I',20,0,0x504f5250,0xfc6ed0ab).ljust(128*1024,b'\0')
+        entry=tarfile.TarInfo('dev/__properties__')
+        entry.size=len(data)
+        entry.mode=0o644
+        entry.mtime=1356998400
+        t.addfile(entry,io.BytesIO(data))
+    for name in ['launch','smoke.jar']+['system/'+s for s in files]:
+        f=(base if name.startswith('system/') else out)/name
+        if not f.is_file() or f.is_symlink(): raise ValueError(f)
+        data=f.read_bytes()
+        m=tarfile.TarInfo(name)
+        m.mode=0o755 if name=='launch' or '/bin/' in name else 0o644
+        m.size=len(data)
+        m.mtime=1356998400
+        t.addfile(m,io.BytesIO(data))
+print((out/'ram.tar').stat().st_size)

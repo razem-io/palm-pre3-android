@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Run Android processes in a temporary RAM-only chroot on one connected Pre3."""
+import gzip,hashlib,re,subprocess as sp,sys,tarfile
+from pathlib import Path
+base=Path(__file__).resolve().parents[1]
+nv=base/'sources/sdk/novacom/build-novacom/novacom'
+archive=base/'out/pre3/ram.tar'
+def shell(script,timeout=20):
+    return sp.check_output([nv,'run','file:///bin/sh'],input=(script+'\n').encode(),timeout=timeout).decode().strip()
+def require(test,reason):
+    if not test: raise RuntimeError(reason)
+require(len(sp.check_output([nv,'-l']).splitlines())==1 and b'0830:8052' in sp.check_output([base/'tools/usb']),'Expected one Pre3')
+require(shell('grep -q "^BUILDNAME=Nova-WR-Mantaray" /etc/palm-build-info && grep -q "^tmpfs /media/ram tmpfs " /proc/mounts && test $(wc -l </proc/swaps) -eq 1 && echo ok')=='ok','Need WR, tmpfs, no swap')
+with tarfile.open(archive) as t:
+    for m in t:
+        require(m.isfile() and '..' not in m.name and not m.name.startswith('/') and m.mode in (0o644,0o755),'Unexpected member')
+    vm='system/bin/dalvikvm' in t.getnames()
+    jars=[j for j in ('core','conscrypt','okhttp','core-junit','bouncycastle','ext','framework') if f'system/framework/{j}.jar' in t.getnames()]
+    cp=':'.join('/system/framework/'+j+'.jar' for j in jars)
+    main='AndroidSmoke' if 'framework' in jars else 'Smoke'
+    release='4.4.2' if b'ro.build.version.release=4.4.2' in t.extractfile('system/build.prop').read() else '4.1.2'
+data=archive.read_bytes()
+require(len(data)<55*1024**2,'Payload too large')
+data=gzip.compress(data,compresslevel=2)
+d=shell('umask 077; mktemp -d /media/ram/pre3-test.XXXXXX')
+require(re.fullmatch('/media/ram/pre3-test[.][a-zA-Z0-9]{6}',d),'Unexpected tmpdir')
+print(d,flush=True)
+try:
+    sp.run([nv,'run','file:///bin/dd','of='+d+'/payload','bs=65536'],input=data,check=True,timeout=120)
+    require(shell(f'md5sum {d}/payload').split()[0]==hashlib.md5(data).hexdigest(),'Transfer mismatch')
+    require(shell(f'''set -e
+cd {d}
+mkdir root
+tar -xzf payload -C root
+rm payload
+cd root
+mkdir -p dev/log data/dalvik-cache tmp proc/self
+touch dev/log/main dev/log/system dev/log/events dev/log/radio
+chmod 666 dev/log/*
+chmod 755 . system system/bin system/lib
+chmod 777 data/dalvik-cache tmp
+mknod dev/null c 1 3
+mknod dev/urandom c 1 9
+mknod dev/ashmem c 10 36
+chmod 666 dev/null dev/urandom dev/ashmem
+echo ready''')=='ready','Cannot prepare sandbox')
+    def execute(command,limit=20):
+        trace=f'/usr/bin/strace -f -s 140 -o {d}/trace ' if '--trace' in sys.argv else ''
+        result=shell(f'''ulimit -c 0
+ulimit -t 25
+/usr/bin/env -i PATH=/system/bin ANDROID_ROOT=/system ANDROID_DATA=/data BOOTCLASSPATH={cp} LD_LIBRARY_PATH=/system/lib {trace}/usr/sbin/chroot {d}/root /launch /system/bin/{command}
+echo EXIT=$?''',limit)
+        print('\n'.join(l for l in result.splitlines() if l.startswith(('ro.build.version.release=','ro.product.cpu.abi=','EXIT=','PRE3_','uid=','Dalvik'))),flush=True)
+        if trace:
+            print(shell(f"tail -28 {d}/trace; tr '\\000' ' ' < {d}/root/dev/log/main | tail -c 800"))
+        return result
+    build=execute('toolbox cat /system/build.prop')
+    require(f'ro.build.version.release={release}' in build and build.endswith('EXIT=0'),'Android toolbox failed')
+    if vm:
+        run=execute(f'dalvikvm -Xint:portable -Xmx16m -classpath /smoke.jar {main}',45)
+        if main=='AndroidSmoke': require('PRE3_FRAMEWORK_OK' in run,'Android API test failed')
+        require('PRE3_GUEST_OK Dalvik' in run and run.endswith('EXIT=0'),'Dalvik failed')
+finally:
+    require(shell(f'rm -rf {d} && test ! -e {d} && echo cleared')=='cleared','Check tmpfs')
+    print('RAM directory removed')

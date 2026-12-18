@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../out/pre3/api$1"
+docker run --network none --rm -v "$PWD/system.img:/img:ro" webos-android:gingerbread sh -ec '
+mkdir /tree; cd /tree
+debugfs -R "rdump / /tree" /img >/dev/null 2>/tmp/errors
+test -s bin/dalvikvm
+tar -cf - bin lib framework build.prop etc usr' > files.tar
+mkdir -p system
+tar -xf files.tar -C system bin/linker bin/toolbox bin/dalvikvm bin/dexopt bin/service bin/servicemanager lib framework build.prop usr
+grep '^ro.build.version.release=' system/build.prop
+docker run --network none --rm -v "$PWD/system:/system:ro" webos-android:pre3 sh -ec '
+for f in /system/bin/linker /system/bin/dalvikvm /system/lib/libc.so; do echo $f; arm-linux-gnueabi-readelf -l "$f"|grep -E "file type|Entry point|LOAD"|head -4; done'

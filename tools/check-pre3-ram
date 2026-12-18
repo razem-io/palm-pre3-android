@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Check the exact embedded payload and U-Boot header without booting."""
+import hashlib, re, stat, struct, tarfile, zlib
+from pathlib import Path
+out=Path(__file__).resolve().parents[1]/'out/pre3'
+def check(ok,label):
+    if not ok: raise ValueError(label)
+img=(out/'Pre3-RAM.uImage').read_bytes()
+magic,crc,_,size,load,entry,data_crc,os_id,arch,kind,compression=struct.unpack_from('>7I4B',img)
+check((magic,load,entry,os_id,arch,kind,compression)==(0x27051956,0x208000,0x208000,5,2,2,0),'U-Boot type')
+check(zlib.crc32(img[:4]+bytes(4)+img[8:64])==crc,'Header CRC')
+z=img[64:]
+check(len(z)==size and zlib.crc32(z)==data_crc and z==(out/'ram-zImage').read_bytes(),'Kernel CRC')
+check(struct.unpack_from('<I',z,36)[0]==0x016f2818,'zImage magic')
+v=zlib.decompress(z[z.index(b'\x1f\x8b\x08'):],31)
+pos=re.search(rb'070701[0-9A-Fa-f]{104}',v).start()
+def align(i): return (i+3)&~3
+files={}
+while True:
+    check(v[pos:pos+6]==b'070701','cpio')
+    fields=[int(v[i:i+8],16) for i in range(pos+6,pos+110,8)]
+    n=fields[11]
+    name=v[pos+110:pos+109+n].decode().lstrip('/')
+    if name=='TRAILER!!!': break
+    start=align(pos+110+n)
+    pos=align(start+fields[6])
+    if stat.S_ISREG(fields[1]):
+        files[name]=v[start:start+fields[6]]
+    elif not stat.S_ISDIR(fields[1]):
+        check(name=='dev/console' and stat.S_ISCHR(fields[1]) and fields[9:11]==[5,1],'Unexpected device node')
+check(files.pop('init')==(out/'ram-init').read_bytes(),'PID 1')
+with tarfile.open(out/'ram.tar') as t:
+    for m in t:
+        if m.name!='launch': check(files.pop(m.name)==t.extractfile(m).read(),m.name)
+check(not files,'Unexpected payload')
+for item in ['CONFIG_MACH_RIB=y','# CONFIG_MMC_BLOCK is not set','CONFIG_VMSPLIT_2G=y','CONFIG_ANDROID_BINDER_IPC=y','CONFIG_ASHMEM=y']:
+    check(item in (out/'ram.config').read_text().splitlines(),item)
+check(b'drivers/staging/android/binder.c' in v,'Missing Binder')
+print('U-Boot checksums and embedded files verified',hashlib.sha256(img).hexdigest())

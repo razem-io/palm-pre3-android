@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "$1" in
+  10) hash=8537616a7add47cce24c60f18bc2429e3dc90ae3; rev=05;;
+  16) hash=69b944b0d5a18c8563fa80d7d229af64890f724e; rev=06;;
+  18) hash=580b583720f7de671040d5917c8c9db0c7aa03fd; rev=05;;
+  19) hash=d1a5fd4f2e1c013c3d3d9bfe7e9db908c3ed56fa; rev=05;;
+  *) exit 2;;
+esac
+mkdir -p out/pre3/api"$1"
+cd out/pre3/api"$1"
+if [[ ! -f sdk.zip ]]; then
+ curl -fsSL "https://dl.google.com/android/repository/sys-img/android/armeabi-v7a-${1}_r${rev}.zip" -o sdk.zip
+fi
+echo "$hash  sdk.zip" | shasum -c -
+unzip -p sdk.zip "*/system.img" >system.img
+file system.img

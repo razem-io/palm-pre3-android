@@ -5,20 +5,49 @@ mkdir -p out/pre3
 test -s out/pre3/config
 docker build -t webos-android:kernel - < Dockerfile
 docker build -t webos-android:pre3 - < Dockerfile.pre3
-git -C sources/pre3-kernel archive HEAD | docker run --rm -i -v "$PWD/out/pre3:/out" webos-android:pre3 bash -ec '
+mode=kernel
+if [[ ${1:-} == --ram ]]; then
+    tools/ram-pack --vm --boot
+    mode=ram
+fi
+git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e MODE="$mode" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/out/pre3:/out" webos-android:pre3 bash -ec '
 tar xf -
 sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
 cp include/linux/compiler-gcc4.h include/linux/compiler-gcc12.h
 sed -i "s/register const typeof(\*(p)) __r2/register typeof(*(p)) __r2/" arch/arm/include/asm/uaccess.h
 sed "s/^# CONFIG_ANDROID is not set/CONFIG_ANDROID=y\nCONFIG_ANDROID_BINDER_IPC=y\nCONFIG_ANDROID_LOGGER=y/" /out/config > .config
+if test "$MODE" = ram; then
+    mkdir -p /ram/{data/dalvik-cache,dev,sys,proc,tmp}
+    tar xf /out/ram.tar -C /ram
+    rm /ram/launch
+    sed -n "/^#define FONTDATAMAX/,/^};/p" drivers/video/console/font_8x16.c >/font.inc
+    arm-linux-gnueabi-gcc -static -Os -Wall -o /ram/init /init.c
+    cp /ram/init /out/ram-init
+    echo "nod /dev/console 0600 0 0 c 5 1" >/nodes
+    sed -i "s|^CONFIG_INITRAMFS_SOURCE=.*|CONFIG_INITRAMFS_SOURCE=\"/ram /nodes\"|;s/^CONFIG_MMC_BLOCK=y/# CONFIG_MMC_BLOCK is not set/" .config
+else
 sed -i "s/^# CONFIG_VMSPLIT_3G is not set/CONFIG_VMSPLIT_3G=y/;s/^CONFIG_VMSPLIT_2G=y/# CONFIG_VMSPLIT_2G is not set/" .config
+fi
 yes "" | make oldconfig > /out/oldconfig.log
-cp .config /out/android.config
+cp .config /out/$MODE.config
 grep -qx CONFIG_MACH_RIB=y .config
-grep -qx CONFIG_VMSPLIT_3G=y .config
+if test "$MODE" = ram; then
+    grep -qx CONFIG_VMSPLIT_2G=y .config
+    grep -qx "# CONFIG_MMC_BLOCK is not set" .config
+    grep -q "^CONFIG_INITRAMFS_SOURCE=.*/ram" .config
+else
+    cp .config /out/android.config
+    grep -qx CONFIG_VMSPLIT_3G=y .config
+fi
 grep -qx CONFIG_ANDROID_BINDER_IPC=y .config
 make -j8 -k LDFLAGS_BUILD_ID= KCFLAGS="-std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
 arm-linux-gnueabi-objdump -h vmlinux | head -15
-cp arch/arm/boot/zImage /out/
-file /out/zImage'
+if test "$MODE" = ram; then
+    arm-linux-gnueabi-objdump -h vmlinux | grep -Eq "[.]text.head +[0-9a-f]+ +80208000 "
+    cp arch/arm/boot/zImage /out/ram-zImage
+    mkimage -A arm -O linux -T kernel -C none -a 0x208000 -e 0x208000 -n Pre3-RAM -d /out/ram-zImage /out/Pre3-RAM.uImage
+else
+    cp arch/arm/boot/zImage /out/
+    file /out/zImage
+fi'

@@ -1,5 +1,8 @@
 /* Minimal PID 1 for an offline VersatilePB smoke test. No block devices. */
 #include <stdio.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/ioctl.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/reboot.h>
@@ -32,9 +35,22 @@ int main(void) {
         else snprintf(path,sizeof(path),"/dev/%s",name);
         mknod(path,S_IFCHR|0600,makedev(10,minor_id));
     }
+    if (misc) fclose(misc);
+    int fd=open("/dev/binder",O_RDWR), protocol=0;
+    if(fd>=0 && ioctl(fd,_IOWR('b',9,int),&protocol)==0)
+        printf("Binder protocol %d\n",protocol);
+    if(fd>=0) close(fd);
+    pid_t manager=fork();
+    if(manager==0) {
+        execl("/system/bin/servicemanager","servicemanager",(char *)NULL);
+        _exit(127);
+    }
+    sleep(1);
+    printf("Service list status %d\n",run((char *[]){"/system/bin/service","list",NULL}));
     setenv("BOOTCLASSPATH","/system/framework/core.jar:/system/framework/bouncycastle.jar:/system/framework/ext.jar:/system/framework/framework.jar:/system/framework/android.policy.jar:/system/framework/services.jar:/system/framework/core-junit.jar",1);
     printf("Toolbox status %d\n",run((char *[]){"/system/bin/toolbox","cat","/system/build.prop",NULL}));
     printf("Dalvik status %d\n",run((char *[]){"/system/bin/dalvikvm","-Xint:portable","-classpath","/smoke.jar","Smoke",NULL}));
+    if(manager>0) kill(manager,SIGTERM);
     fflush(stdout);
     reboot(RB_AUTOBOOT);
     return 0;
