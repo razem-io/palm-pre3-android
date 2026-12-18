@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p sources
+while read -r name url commit; do
+  dir="sources/$name"
+  if [[ ! -d "$dir/.git" ]]; then
+    mkdir "$dir"
+    git init -q "$dir"
+    git -C "$dir" remote add origin "$url"
+    if [[ $name == sdk ]]; then
+      git -C "$dir" config remote.origin.promisor true
+      git -C "$dir" config remote.origin.partialclonefilter blob:none
+      git -C "$dir" fetch --filter=blob:none --depth=1 origin "$commit"
+      git -C "$dir" sparse-checkout set novacom novacomd
+    else
+      git -C "$dir" fetch --depth=1 origin "$commit"
+    fi
+    if [[ $name == kernel ]]; then
+      git -C "$dir" sparse-checkout set arch/arm/configs
+    fi
+    git -C "$dir" checkout -q --detach "$commit"
+  fi
+  [[ $(git -C "$dir" rev-parse HEAD) == "$commit" ]] || { echo "Abweichender Stand in $dir" >&2; exit 1; }
+  echo "$name OK"
+done < sources.lock

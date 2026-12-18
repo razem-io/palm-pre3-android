@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p out
+docker build -t webos-android:kernel - < Dockerfile
+git -C sources/kernel archive HEAD | docker run --rm -i -v "$PWD/out:/out" webos-android:kernel bash -ec '
+tar xf -
+cp include/linux/compiler-gcc5.h include/linux/compiler-gcc12.h
+sed -i "s/register const typeof(\*(p)) __r2/register typeof(*(p)) __r2/" arch/arm/include/asm/uaccess.h
+export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
+make tenderloin_android_defconfig
+cp .config /out/kernel.config
+make -j12 -k CC=arm-linux-gnueabi-gcc KCFLAGS="-std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
+cp arch/arm/boot/zImage /out/
+file /out/zImage'
+tools/check-kernel

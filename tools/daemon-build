@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+build=$(mktemp -d "$PWD/out/daemon.XXXXXXXX")
+trap 'rm -rf "$build"' EXIT
+git -C sources/sdk archive HEAD novacomd | tar xf - -C "$build"
+# Ask libusb directly on macOS. The OS still enforces all USB permissions.
+sed -i '' 's/if (geteuid() != 0) {/\
+#ifndef __APPLE__\
+&/; /need to run as super user/{n;n;a\
+#endif
+}' "$build/novacomd/src/host/usb-linux.c"
+make -C "$build/novacomd" spotless
+make -C "$build/novacomd" host LIBUSB_PREFIX="$PWD/out/usb"
+cp "$build/novacomd/build-novacomd/novacomd" out/novacomd

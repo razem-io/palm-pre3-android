@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p out
+prefix="$PWD/out/usb"
+usb=$(brew --prefix libusb)
+if [[ ! -f out/compat.tar.bz2 ]]; then
+  curl -fLsS https://downloads.sourceforge.net/project/libusb/libusb-compat-0.1/libusb-compat-0.1.9/libusb-compat-0.1.9.tar.bz2 -o out/compat.tar.bz2
+fi
+echo '179d934676ad3bd172a5a37cf5c6351b8e9d7816feb3029252e79b30a518a3be  out/compat.tar.bz2' | shasum -a 256 -c -
+tar xf out/compat.tar.bz2 -C sources
+(
+  cd sources/libusb-compat-0.1.9
+  PKG_CONFIG=/usr/bin/true LIBUSB_1_0_CFLAGS="-I$usb/include/libusb-1.0" LIBUSB_1_0_LIBS="-L$usb/lib -lusb-1.0" ./configure --prefix="$prefix" --disable-static
+  make -j4 install
+)
+make -C sources/sdk/novacom clean
+make -C sources/sdk/novacom
+tools/daemon-build

@@ -1,0 +1,6 @@
+atheros https://github.com/Evervolv/android_hardware_atheros.git e03a2849d0582d43fc188b74a725fcac3c90b821
+kernel https://github.com/Evervolv/android_kernel_htc_msm8960.git 18e6439b6796639cc652b98118bd5eb9841c93ad
+sdk https://github.com/webOSArchive/webOS-SDK-Redux.git 2a60234a6a4caf9744fc07a693308bc6c495765c
+tenderloin-common https://github.com/Evervolv/android_device_hp_tenderloin-common.git af457915f04ec92cd1e29e1162082090890a0771
+tenderloin https://github.com/Evervolv/android_device_hp_tenderloin.git 0e11fc9387b15e6a553e34c4c41a96e4bbb73e9a
+vendor https://github.com/Evervolv/android_vendor_hp.git d235aa8c15cc5fc45efe6a00922867eccc4724ac

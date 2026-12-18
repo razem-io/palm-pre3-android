@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Check file structure and target, without claiming boot compatibility."""
+import hashlib
+import struct
+from pathlib import Path
+
+out = Path(__file__).resolve().parents[1] / "out"
+image = (out / "zImage").read_bytes()
+magic, start, end = struct.unpack_from("<III", image, 36)
+if magic != 0x016F2818 or end - start != len(image):
+    raise SystemExit("Ungültiger ARM-zImage-Header")
+config = (out / "kernel.config").read_text().splitlines()
+for option in ("CONFIG_MACH_TENDERLOIN=y", "CONFIG_ANDROID_BINDER_IPC=y"):
+    if option not in config:
+        raise SystemExit("Fehlt in .config: " + option)
+print("ARM zImage", len(image), "Bytes", hashlib.sha256(image).hexdigest())

@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Inspect the macOS USB registry without printing serial numbers."""
+import plistlib
+import subprocess
+
+def walk(devices):
+    if isinstance(devices, dict):
+        devices = [devices]
+    for dev in devices:
+        vid, pid = dev.get("idVendor"), dev.get("idProduct")
+        if vid == 0x830 and isinstance(pid, int):
+            mode = {0x8071: "TouchPad bootie", 0x8072: "TouchPad webOS",
+                    0x8076: "TouchPad webOS Ethernet", 0x8077: "TouchPad USB Passthrough"}
+            yield f"0830:{pid:04x} {mode.get(pid, 'Palm USB')}"
+        elif vid in (0x18d1, 0x05c6):
+            yield f"{vid:04x}:{pid:04x} Google/Qualcomm USB, Modell unbestätigt"
+        yield from walk(dev.get("IORegistryEntryChildren", []))
+
+data = subprocess.check_output(["ioreg", "-a", "-p", "IOUSB", "-l", "-w", "0"])
+print("\n".join(walk(plistlib.loads(data))) or "Kein passendes USB-Gerät erkannt.")
