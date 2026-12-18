@@ -40,3 +40,11 @@ if hits and contacts:
     if not (entire<=min(start,end) and start<=min(3,down) and end<=min(3,up)):
         sys.exit('Inconsistent Launcher hit counts')
     print('Initial taps in OK rectangle: start',start,'end',end,'entire',entire)
+if 'PRE3_WLAN_BEGIN' in data:
+    if 'PRE3_WLAN module=0 errno=0' not in data:
+        print('WLAN module not confirmed')
+    elif 'PRE3_RADIO wlan0=1' not in data:
+        print('WLAN module loaded, waiting for wlan0')
+    else:
+        status=re.findall(r'^PRE3_LINK socket=(\d+) pong=(\d+) associated=(\d+)',data,re.M)
+        print('wlan0 detected. Last supplicant status (socket, pong, association)',status[-1] if status else 'unknown')
