@@ -53,3 +53,6 @@ if network:
     print('Scan entries observed',any(n[0]=='1' for n in network),'IP reported now',network[-1][1]=='1')
 if 'PRE3_MIXER stream=1 speaker=1' in data:
     print('MSM mixer metadata verified, playback untested in this probe')
+ipv4=re.findall(r'^PRE3_IPV4 assigned=(-?\d+)$',data,re.M)
+if ipv4:
+    print('Last kernel IPv4 check',{'-1':'unavailable','0':'none','1':'assigned'}.get(ipv4[-1],'unknown'))
