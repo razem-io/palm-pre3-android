@@ -75,7 +75,7 @@ static void panel(void){
     struct motion m={0};
     int px=0,py=0,lastx=0,lasty=0;
     for(;;){
-        usleep(8000);
+        usleep(5000);
         int n=*count;
         int x=*(volatile int*)xy[0],y=*(volatile int*)xy[1];
         if(n>0 && n<=10 && *count==n && x>=0 && x<480 && y>=0 && y<800){
@@ -85,7 +85,7 @@ static void panel(void){
              * A consistent drag still passes after one sample of latency. */
             int stable=valid && abs(x-px)<=64 && abs(y-py)<=64;
             px=x;py=y;valid=1;
-            if(!stable)continue;
+            if(!down && !stable)continue;
             if(!down){
                 m=(struct motion){x,y,0,0};
                 emit(EV_KEY,BTN_TOUCH,1);
@@ -94,7 +94,7 @@ static void panel(void){
             emit(EV_ABS,ABS_X,x);emit(EV_ABS,ABS_Y,y);down=1;
         }else{
             valid=0;
-            if(!down || ++missing<2)continue;
+            if(!down || ++missing<7)continue;
             emit(EV_KEY,BTN_TOUCH,0);down=0;
             if(!seen++){int f=open("/data/contact",O_CREAT|O_EXCL|O_WRONLY,0600);if(f>=0)close(f);}
         }

@@ -56,3 +56,8 @@ if 'PRE3_MIXER stream=1 speaker=1' in data:
 ipv4=re.findall(r'^PRE3_IPV4 assigned=(-?\d+)$',data,re.M)
 if ipv4:
     print('Last kernel IPv4 check',{'-1':'unavailable','0':'none','1':'assigned'}.get(ipv4[-1],'unknown'))
+gestures=re.findall(r' drags=(\d+) moves=(\d+)',data,re.M)
+if gestures and contacts:
+    drags,frames=map(int,gestures[-1])
+    if not drags<=min(frames,down):sys.exit('Inconsistent motion counters')
+    print('Contacts with movement',drags,'motion frames',frames)

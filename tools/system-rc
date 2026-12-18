@@ -46,6 +46,13 @@ service iprenew_wlan0 /system/bin/dhcpcd -n
     disabled
     oneshot
 
+on property:sys.rib.input=1
+    start ribinput
+
+service ribinput /system/bin/sh /system/bin/am start -n local.rib.input/.InputTest
+    disabled
+    oneshot
+
 on property:sys.rib.check=1
     start ribcheck
 

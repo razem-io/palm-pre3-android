@@ -9,8 +9,8 @@ int main(void){
     assert(!m.drag);
     m=(struct motion){225,6,0,0};
     assert(!moving(&m,225,25,225,6));
-    assert(!moving(&m,225,48,225,6));
-    assert(moving(&m,225,71,225,6));
+    assert(moving(&m,225,48,225,6));
+    assert(moving(&m,225,71,225,48));
     assert(moving(&m,225,90,225,71));
     assert(!moving(&m,0,0,225,90));
 }

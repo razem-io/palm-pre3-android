@@ -182,6 +182,7 @@ static void observe(void){
             if(n>0){
                 char c;
                 if(read(1,&c,1)!=1 || c=='W')break;
+                if(c=='I')run((char *[]){"/system/bin/setprop","sys.rib.input","1",NULL});
                 if(c=='M'){mixer_probe();check_audio_controls();}
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
                     radio=1;
@@ -207,7 +208,13 @@ static void observe(void){
                 }
             }
         }
-    } else {check_audio_controls();sleep(15);}
+    } else {
+        check_audio_controls();
+        run((char *[]){"/system/bin/setprop","sys.rib.input","1",NULL});
+        sleep(8);
+        run((char *[]){"/system/bin/dumpsys","window","windows",NULL});
+        sleep(7);
+    }
     restart();
 }
 int main(void){

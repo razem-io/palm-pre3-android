@@ -12,3 +12,4 @@ tools/system-result armv7
 # The emulated board has no MSM mixer. Require the JNI probe to reach
 # mixer_open and report this explicitly, even when Launcher is healthy.
 grep -aq '^PRE3_AUDIO_CHECK invalid_mask=-1[[:space:]]*$' "$dest/armv7.log"
+grep -aEq 'mCurrentFocus=Window.*local.rib.input/.*InputTest' "$dest/armv7.log"

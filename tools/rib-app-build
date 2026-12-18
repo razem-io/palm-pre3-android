@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=out/pre3/input-app
+mkdir -p "$dest"
+docker build -t webos-android:rib-app - <Dockerfile.rib-app
+javac --release 8 -cp out/pre3/android.jar -d "$dest" tools/rib-app/InputTest.java
+(cd "$dest" && java -cp ../dx.jar com.android.dx.command.Main --dex --output=classes.dex local/rib/input/*.class)
+docker run --network none --rm -v "$PWD/out/pre3/android.jar:/android.jar:ro" -v "$PWD/tools/rib-app:/src:ro" -v "$PWD/$dest:/out" webos-android:rib-app bash -ec '
+cd /out
+aapt package -f -M /src/AndroidManifest.xml -I /android.jar -F test.apk
+aapt add test.apk classes.dex
+umask 077
+openssl req -x509 -nodes -days 3650 -newkey rsa:2048 -subj /CN=RAMTest -keyout /tmp/key -out /tmp/cert 2>/dev/null
+openssl pkcs8 -topk8 -nocrypt -in /tmp/key -outform DER -out /tmp/key.der
+apksigner sign --key /tmp/key.der --cert /tmp/cert --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false --out RibInput.apk test.apk
+apksigner verify --min-sdk-version 16 RibInput.apk
+chmod 644 RibInput.apk
+'

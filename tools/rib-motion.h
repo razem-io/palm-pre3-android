@@ -1,17 +1,19 @@
-/* A repeated field value is not a second movement. Require a continuous
- * path from the press before exposing motion to Android. */
-struct motion {
-    int x,y,steps,drag;
-};
+/* Keep the initial press until a second distinct sample confirms movement.
+ * Repeated stale values at lift must not turn a tap into a swipe. */
+struct motion {int x,y,steps,drag;};
 static int moving(struct motion *m,int x,int y,int lastx,int lasty){
-    int dx=abs(m->x-x),dy=abs(m->y-y);
-    if(dx>85 || dy>85)return 0;
-    if(dx<2 && dy<2)return 0;
-    m->x=x;m->y=y;
+    int dx=x-m->x,dy=y-m->y;
+    if(abs(dx)<2 && abs(dy)<2)return 0;
     if(!m->drag){
-        if(abs(lastx-x)<=14 && abs(lasty-y)<=14){m->steps=0;return 0;}
-        if(++m->steps<3)return 0;
+        int ax=m->x-lastx,ay=m->y-lasty;
+        m->x=x;m->y=y;
+        if(abs(lastx-x)<=9 && abs(lasty-y)<=9){m->steps=0;return 0;}
+        if(!m->steps || (long)ax*dx+(long)ay*dy<0 ||
+           abs(dx)>135 || abs(dy)>135){m->steps=1;return 0;}
         m->drag=1;
+    }else{
+        m->x=x;m->y=y;
+        if(abs(dx)>160 || abs(dy)>160)return 0;
     }
-    return abs(lastx-x)>2 || abs(lasty-y)>2;
+    return abs(lastx-x)>1 || abs(lasty-y)>1;
 }
