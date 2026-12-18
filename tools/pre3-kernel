@@ -6,14 +6,22 @@ test -s out/pre3/config
 docker build -t webos-android:kernel - < Dockerfile
 docker build -t webos-android:pre3 - < Dockerfile.pre3
 mode=kernel
+output="$PWD/out/pre3"
+delay=5
 if [[ ${1:-} == --ram ]]; then
     tools/prepare-binder
     tools/ram-pack --vm --boot
     mode=ram
+elif [[ ${1:-} == --mini15 ]]; then
+    mode=mini
+    delay=15
+    output="$output/mini15"
+    mkdir -p "$output"
+    cp out/pre3/config "$output/config"
 elif [[ ${1:-} == --mini ]]; then
     mode=mini
 fi
-git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e MODE="$mode" -v "$PWD/tools/mini-init.S:/mini.S:ro" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/tools/ram-binder.c:/probe.c:ro" -v "$PWD/out/pre3:/out" webos-android:pre3 bash -ec '
+git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e MODE="$mode" -e DELAY="$delay" -v "$PWD/tools/mini-init.S:/mini.S:ro" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/tools/ram-binder.c:/probe.c:ro" -v "$output:/out" webos-android:pre3 bash -ec '
 tar xf -
 sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
@@ -24,7 +32,7 @@ if test "$MODE" != kernel; then
     mkdir -p /ram/{data/dalvik-cache,dev,sys,proc,tmp}
     if test "$MODE" = mini; then
         cp /out/config .config
-        arm-linux-gnueabi-gcc -nostdlib -static -s -Wl,--build-id=none -o /ram/init /mini.S
+        arm-linux-gnueabi-gcc -DDELAY=$DELAY -nostdlib -static -s -Wl,--build-id=none -o /ram/init /mini.S
         cp /ram/init /out/mini-init
     else
     tar xf /out/ram.tar -C /ram

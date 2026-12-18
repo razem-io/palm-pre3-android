@@ -5,7 +5,9 @@ from pathlib import Path
 out=Path(__file__).resolve().parents[1]/'out/pre3'
 def check(ok,label):
     if not ok: raise ValueError(label)
-mini='--mini' in sys.argv
+control='--mini15' in sys.argv
+mini='--mini' in sys.argv or control
+if control: out=out/'mini15'
 mode='mini' if mini else 'ram'
 img=(out/('Pre3-Mini.uImage' if mini else 'Pre3-RAM.uImage')).read_bytes()
 magic,crc,_,size,load,entry,data_crc,os_id,arch,kind,compression=struct.unpack_from('>7I4B',img)
@@ -40,7 +42,9 @@ for item in ['CONFIG_MACH_RIB=y','# CONFIG_MMC_BLOCK is not set','CONFIG_VMSPLIT
     check(item in cfg,item)
 if mini:
     check(len(img)<4*1024**2 and len(init)<4096,'Mini size')
-    check(b'PRE3_MINI_PID1' in init and init.startswith(b'\x7fELF'),'Mini marker')
+    delay=15 if control else 5
+    pattern=struct.pack('<II',delay,0)+f'PRE3_MINI_PID1 restart in {delay}s\n'.encode()
+    check(pattern in init and init.startswith(b'\x7fELF'),'Mini marker')
     check('CONFIG_ANDROID_BINDER_IPC=y' not in cfg and b'drivers/staging/android/binder.c' not in v,'Unexpected Binder')
 else:
     with tarfile.open(out/'ram.tar') as t:

@@ -1,4 +1,6 @@
 /* ARM EABI. Only PID 1 can issue the restart. No mounts or storage I/O. */
+#define STR1(x) #x
+#define STR(x) STR1(x)
 .syntax unified
 .arm
 .global _start
@@ -28,6 +30,6 @@ fail:
     mov r7, #1
     svc #0
 .align 2
-delay: .word 5,0
-ready: .ascii "PRE3_MINI_PID1 restart in 5s\n"
+delay: .word DELAY,0
+ready: .ascii "PRE3_MINI_PID1 restart in " STR(DELAY) "s\n"
 end:

@@ -128,3 +128,18 @@ Um 17:41:21 wurde das oben geprüfte Mini-Image einmalig über `novacom boot mem
 Das HP-Logo erschien ohne Tastendruck. Novacom erreichte wieder mantaray-linux, Nova-WR-Mantaray und 2.6.32.9-palm-rib. Alle 44 App-Manifeste stimmten nach Pfad und MD5 mit apps.tar überein. Protokoll lokal in `out/pre3/mini-boot.log`.
 
 Die Rückkehr ohne manuellen Eingriff ist bestätigt. Der zeitliche Ablauf passt zur Neustartanforderung des Mini-Programms. Es liegt keine direkte Ausgabe von PID 1 vor. Als Kontrollversuch nur die Wartezeit von 5 auf 15 Sekunden erhöhen und das Intervall vom ersten Auftreten von 0830:8054 bis zur Abmeldung mit den hier gemessenen 7,4 Sekunden vergleichen. Das große Image unterscheidet sich zusätzlich durch Binder, Android-Dateien und Startprogramm. Eine feste Größenbegrenzung ist nicht belegt.
+
+### Automatischer Bootloader-Wechsel und Kontrollversuch
+
+Bei aktivem Entwicklermodus und laufendem lokalem Novacom-Dienst prüft `tools/pre3-recover` ohne Argumente das einzelne WR-Gerät, die Prüfsumme seines Skripts und das tmpfs. Nur `tools/pre3-recover --once` startet das Gerät einmal über das vorhandene `/sbin/recover` neu. Es schreibt den Grund recover nach /tmp/reboot_reason. Beim Herunterfahren liest /etc/init.d/reboot den Wert und übergibt ihn an tellbootie. Der passende HP Doctor benutzt in GoIntoUpdateModeStage ebenfalls tellbootie mit recover. Der Doctor wurde nicht gestartet. Das Werkzeug wartet auf 0830:8051 plus mantaray-bootie, lädt selbst kein Image und wiederholt keinen Neustart. Bei einem Hänger vor der Rückkehr von Novacom kann weiterhin ein Eingriff am Gerät nötig sein.
+
+`tools/pre3-kernel --mini15` und `tools/mini-emulate --mini15` erzeugen und prüfen die Variante separat in out/pre3/mini15. Die Kernel-Konfiguration entspricht bis auf den Zeitstempel dem 5-Sekunden-Versuch. Die Wartezeit und der zugehörige Konsolentext wurden angepasst. Das Image mit SHA-256 `fb09fc1159ccb82124069cce6844fc6daf1074904bea8713e50a42f47d58ac8d` wurde am 18.12.2026 um 17:45:15 nach automatischem Wechsel per Novacom aus dem RAM gestartet. Der Client meldete Status 0.
+
+| Wartezeit | Erstes 0830:8054 | USB abgemeldet | Intervall |
+| --- | --- | --- | --- |
+| 5 s | 4,5 s | 11,9 s | 7,4 s |
+| 15 s | 4,5 s | 21,5 s | 17,0 s |
+
+Beim zweiten Versuch führte macOS zwischen 4,5 und 9,7 Sekunden zusätzlich noch 0830:8051. Für beide Messungen zählt das erste Auftreten von 0830:8054. Die Differenz von 9,6 Sekunden entspricht innerhalb der Abtastgenauigkeit der programmierten Änderung um zehn Sekunden. Das ist ein starker indirekter Nachweis für die Ausführung des eigenen PID-1-Programms. Es liegt keine direkte Konsolenausgabe des Telefons vor.
+
+Nach 51,2 Sekunden erschien wieder 0830:8052. Der lokale Novacom-Dienst musste auf dem Mac neu gestartet werden. Danach stimmten die WR-Kennung, 2.6.32.9-palm-rib und alle 44 App-Manifeste mit der Sicherung überein. Die erneute Prüfung ohne --once bestätigte, dass keine Neustartanforderung übrig war. Die lokalen Messdaten stehen in out/pre3/mini15/boot.log und recover.log.

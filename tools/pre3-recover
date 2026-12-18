@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Ask the WR Pre 3 to reboot once into bootie. No upload or flash."""
+import subprocess as sp
+import sys
+import time
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+nv = root / 'sources/sdk/novacom/build-novacom/novacom'
+
+def matches(usb, name):
+    lines = sp.check_output([nv, '-l'], text=True, timeout=5).splitlines()
+    return (len(lines) == 1 and lines[0].split()[2:4] == ['usb', name]
+            and sp.check_output([root/'tools/usb'], text=True).strip() == usb)
+
+if sys.argv[1:] not in ([], ['--once']):
+    sys.exit('Usage: pre3-recover [--once]')
+if not matches('0830:8052 Pre 3 webOS', 'mantaray-linux'):
+    sys.exit('Expected one Pre 3 running webOS')
+checks = """set -e
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+grep -q '^BUILDNAME=Nova-WR-Mantaray$' /etc/palm-build-info
+grep -q '^tmpfs /tmp tmpfs ' /proc/mounts
+test ! -e /tmp/reboot_reason
+test ! -L /tmp/reboot_reason
+test -x /sbin/recover
+test "$(md5sum /sbin/recover | cut -d' ' -f1)" = 9e85a78231cc2cadba4ff65cdd6b8d5b
+echo PRE3_RECOVER_READY
+"""
+once = '--once' in sys.argv
+cmd = checks + ('exec /sbin/recover\n' if once else '')
+try:
+    result = sp.run([nv,'run','file:///bin/sh'],input=cmd.encode(),stdout=sp.PIPE,timeout=20)
+    output = result.stdout
+except sp.TimeoutExpired as e:
+    output = e.stdout or b''
+if b'PRE3_RECOVER_READY' not in output:
+    sys.exit('Missing device check confirmation. Inspect USB before retrying.')
+print('Pre 3 WR recovery script verified',flush=True)
+if once:
+    for _ in range(75):
+        if matches('0830:8051 Pre 3 bootie','mantaray-bootie'):
+            print('Pre 3 bootie ready')
+            break
+        time.sleep(1)
+    else:
+        sys.exit('No bootie confirmation. No retry.')

@@ -1,14 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tools/check-pre3-ram --mini --extract
+mode=${1:---mini}
+folder=.
+delay=5
+if [[ $mode == --mini15 ]]; then folder=mini15; delay=15; elif [[ $mode != --mini ]]; then exit 2; fi
+tools/check-pre3-ram "$mode" --extract
 grep -qx 'CONFIG_VMSPLIT_2G=y' out/pre3/realview.config
 docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" webos-android:gingerbread \
- timeout 25 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 \
- -nographic -no-reboot -nic none -kernel /guest/realview-zImage -initrd /guest/mini.cpio \
- -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1" >out/pre3/mini.log 2>&1
-grep -aF 'PRE3_MINI_PID1 restart in 5s' out/pre3/mini.log
-grep -aF 'Restarting system' out/pre3/mini.log
-if grep -aE 'Unhandled fault|Reboot failed|Kernel panic|Internal error:|Unable to handle kernel|BUG:|Segmentation fault' out/pre3/mini.log; then
+ timeout 40 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 \
+ -nographic -no-reboot -nic none -kernel /guest/realview-zImage -initrd "/guest/$folder/mini.cpio" \
+ -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1" >"out/pre3/$folder/mini.log" 2>&1
+grep -aF "PRE3_MINI_PID1 restart in ${delay}s" "out/pre3/$folder/mini.log"
+grep -aF 'Restarting system' "out/pre3/$folder/mini.log"
+if grep -aE 'Unhandled fault|Reboot failed|Kernel panic|Internal error:|Unable to handle kernel|BUG:|Segmentation fault' "out/pre3/$folder/mini.log"; then
     exit 1
 fi
