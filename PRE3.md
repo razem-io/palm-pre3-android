@@ -91,10 +91,18 @@ Für den genaueren ARMv7-Test nach dem RAM-Build zunächst `tools/guest-build --
 
 Der erste ARMv7-Lauf zeigte Ausrichtungsfehler im Gastkernel. Beide Kernel-Builds verwenden jetzt -mno-unaligned-access. Nur der RealView-Gast erhält zusätzlich einen Reset-Handler nach dem [Registermodell von QEMU](https://github.com/qemu/qemu/blob/v7.2.0/hw/misc/arm_sysctl.c). Der Pre 3 nutzt den eigenen Qualcomm-Neustartpfad. Seine Funktion und die Bildschirmausgabe bleiben am Gerät zu prüfen.
 
-Das Image out/pre3/Pre3-RAM.uImage ist nicht auf dem Telefon gebootet. Der Bootloader, das Display und die Rückkehr zu webOS bleiben unbestätigt. Keine Installation oder Änderung der Bootpartition. Für den temporären Start muss jemand das Telefon vor Ort bedienen und beobachten können.
+Ein erfolgreicher Start von out/pre3/Pre3-RAM.uImage auf dem Telefon ist noch nicht bestätigt. Der Bootloader, das Display und die Rückkehr zu webOS bleiben unbestätigt. Keine Installation oder Änderung der Bootpartition. Für den temporären Start muss jemand das Telefon vor Ort bedienen und beobachten können.
 
 ### Grafiktest im Emulator
 
 Nach `tools/guest-dex`, `tools/guest-build --armv7`, `tools/pre3-sdk 16` und `tools/pre3-unpack 16` startet `tools/graphics-emulate` einen separaten RealView-Gast ohne Netzwerk oder virtuelle Festplatte. Das größere Testsystem enthält die Android-Schriften und die nativen Grafikbibliotheken. Es verändert das Pre-3-Startimage nicht.
 
 Android 4.1.2 führt über app_process und Dalvik die Klasse CanvasProbe aus. Sie zeichnet in eine Bitmap, prüft zwei Farbwerte und überträgt das PNG über die serielle Konsole. Der Host prüft Prozessstatus, Länge und Auflösung. Der Test erzeugte ein lesbares Bild in `out/pre3/android-canvas.png` mit 480 × 800 Pixeln. Das Protokoll liegt in `out/pre3/graphics.log`. SurfaceFlinger, Displaytreiber, Hintergrundbeleuchtung und Touch-Eingaben sind damit noch nicht getestet.
+
+### Erster RAM-Startversuch am 18.12.2026
+
+Der Pre 3 meldete sich als 0830:8051 und mantaray-bootie. Um 17:35:08 startete einmalig `novacom boot mem://` mit dem lokal geprüften Pre3-RAM.uImage (10.490.396 Bytes, SHA-256 `605ff0ecb821e889981024335ca1b108bef94b270456fd6e2e80c616b868761c`). Nach rund 14 Sekunden meldete der Client ein unerwartetes Verbindungsende und Exit-Code 255. macOS führte das Gerät danach noch über 90 Sekunden als 0830:8051, Novacom listete kein Gerät mehr. Das Display war bei der Kontrolle schwarz.
+
+Es gibt keine Bestätigung für die vollständige Übertragung, den Kernelstart oder PID 1. Das Ausbleiben des automatischen Neustarts lässt sich keiner dieser Phasen eindeutig zuordnen. Kein Flash-Befehl. Vor einem weiteren Versuch zuerst die normale Rückkehr zu webOS prüfen. Nächster sinnvoller Vergleich ist ein kleineres Diagnoseimage mit frühem Neustart vor der Displayinitialisierung und ohne Android-Nutzlast.
+
+Nach dem manuellen Eingriff erschien der webOS-Startbildschirm. Der Mac erkannte 0830:8052 und nach Neustart des lokalen Novacom-Diensts mantaray-linux. BUILDNAME=Nova-WR-Mantaray und Kernel 2.6.32.9-palm-rib stimmen. Die Pfade und MD5-Prüfsummen aller 44 appinfo.json stimmen mit apps.tar überein. Dieser Vergleich umfasst nur die Manifeste. Das lokale USB-Protokoll liegt in out/pre3/first-boot.log.
