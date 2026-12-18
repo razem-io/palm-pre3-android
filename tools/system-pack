@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=out/pre3/system
+mkdir -p "$dest" out/pre3/boot16
+unzip -p out/pre3/api16/sdk.zip '*/ramdisk.img' | gzip -dc >out/pre3/boot16/root.cpio
+(cd out/pre3/boot16 && cpio -iu init.rc <root.cpio)
+tools/system-rc
+docker build -t webos-android:boot16 - <Dockerfile.boot16
+docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" -v "$PWD/$dest:/out" webos-android:boot16 bash -ec '
+mkdir /tree /rootfs
+cd /tree
+tar xf /guest/api16/files.tar
+mkdir -p app media
+: >etc/vold.fstab
+for app in Launcher2 SettingsProvider SystemUI Settings PackageInstaller LatinIME MediaProvider; do
+    for ext in apk odex; do echo dump /app/$app.$ext app/$app.$ext; done
+done | debugfs -f - /guest/api16/system.img >/dev/null
+test -s app/Launcher2.apk
+printf "0 0 android\n" >lib/egl/egl.cfg
+chmod -R u+rwX,go+rX .
+mksquashfs . /out/payload -noappend -comp gzip -b 131072 -no-xattrs -all-root -no-progress -processors 3
+cd /rootfs
+cpio -idmu init ueventd.rc </guest/boot16/root.cpio
+mv init android-init
+cp /guest/boot16/test.rc init.rc
+printf "ro.kernel.qemu=1\nro.kernel.qemu.gles=0\ndalvik.vm.heapsize=48m\ndalvik.vm.heapgrowthlimit=32m\nro.secure=1\nro.debuggable=0\nro.sf.lcd_density=240\nro.config.nocheckin=yes\n" >default.prop
+tar cf /out/ram.tar android-init init.rc ueventd.rc default.prop
+'
+python3 - <<'PY'
+from pathlib import Path
+import hashlib
+out=Path('out/pre3/system')
+p=(out/'payload').read_bytes()
+if not p.startswith(b'hsqs') or not 1_000_000<len(p)<100_000_000: raise ValueError(len(p))
+(out/'manifest.h').write_text('#define TOTAL %d\n#define DIGEST "%s"\n'%(len(p),hashlib.sha256(p).hexdigest()))
+print('SquashFS',len(p))
+PY

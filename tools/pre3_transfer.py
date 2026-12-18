@@ -8,7 +8,7 @@ def request(payload):
     return b'PRE3_RECEIVE '+hashlib.sha256(payload).hexdigest().encode()+b'\n'
 
 def transfer(port, payload):
-    deadline=time.monotonic()+70
+    deadline=time.monotonic()+max(70,len(payload)/500000)
     sent=0
     # Pace by bytes rather than syscalls. Partial writes are common on macOS.
     tick=time.monotonic()

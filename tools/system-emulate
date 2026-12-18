@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=out/pre3/system
+tools/check-pre3-ram --system --extract
+(cd "$dest" && { cat verified.cpio; echo payload | cpio -o -H newc; } >emulated.cpio)
+docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" webos-android:gingerbread \
+ timeout 130 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 \
+ -nographic -no-reboot -nic none -kernel /guest/system-zImage -initrd /guest/system/emulated.cpio \
+ -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1 androidboot.hardware=pre3" >"$dest/armv7.log" 2>&1
+tools/system-result armv7

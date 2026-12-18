@@ -5,8 +5,8 @@ from pathlib import Path
 from pre3_transfer import request, transfer
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
-if len(sys.argv)!=3 or sys.argv[1] not in ('display','serial','stream','canvas','layers'):
-    sys.exit('Usage: pre3-cycle display|serial|stream|canvas|layers VERIFIED_SHA256')
+if len(sys.argv)!=3 or sys.argv[1] not in ('display','serial','stream','canvas','layers','system'):
+    sys.exit('Usage: pre3-cycle display|serial|stream|canvas|layers|system VERIFIED_SHA256')
 stage,digest=sys.argv[1:]
 out=Path('out/pre3')/stage
 sp.run(['tools/check-pre3-ram','--'+stage],check=True)
@@ -16,7 +16,7 @@ def mode():
     return sp.check_output(['tools/usb'],text=True,timeout=4).strip()
 def ports():
     return set(Path('/dev').glob('cu.usbmodem*'))
-payload=(out/'payload').read_bytes() if stage in ('stream','canvas','layers') else None
+payload=(out/'payload').read_bytes() if stage in ('stream','canvas','layers','system') else None
 ready=request(payload) if payload else None
 before=ports()
 recent=b''
@@ -34,7 +34,7 @@ start=time.monotonic()
 last=None
 fd=None
 with (out/'serial.log').open('wb') as log:
-    while time.monotonic()-start<165:
+    while time.monotonic()-start<(300 if stage=="system" else 165):
         # Poll USB less often while draining the serial channel.
         if fd is None or time.monotonic()>=next_check:
             state=mode()
@@ -67,4 +67,4 @@ with (out/'serial.log').open('wb') as log:
                 os.close(fd)
                 fd=None
                 time.sleep(.35)
-sys.exit('webOS not detected within 165s')
+sys.exit('webOS not detected within observation period')

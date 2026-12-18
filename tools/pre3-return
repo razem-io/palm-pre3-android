@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Read only live webOS version and application manifest checksums."""
+import hashlib, re, subprocess as sp, sys, tarfile
+from pathlib import Path
+if len(sys.argv)!=2: sys.exit('Usage: pre3-return PATH_TO_APPS_TAR')
+root=Path(__file__).resolve().parents[1]
+nv=root/'sources/sdk/novacom/build-novacom/novacom'
+sp.run([root/'tools/pre3-recover'],check=True)  # dry identity check, never --once
+with tarfile.open(sys.argv[1]) as t:
+    expected={'/'+m.name:hashlib.md5(t.extractfile(m).read()).hexdigest() for m in t
+              if m.isfile() and re.fullmatch(r'media/cryptofs/apps/usr/palm/applications/[^/]+/appinfo\.json',m.name)}
+if not expected: sys.exit('Empty manifest set')
+data=sp.check_output([nv,'run','file:///bin/sh'],input=b'grep ^BUILDNAME= /etc/palm-build-info; uname -r; md5sum /media/cryptofs/apps/usr/palm/applications/*/appinfo.json\n',timeout=10).decode().splitlines()
+if data[:2]!=['BUILDNAME=Nova-WR-Mantaray','2.6.32.9-palm-rib']: sys.exit('Unexpected webOS build')
+found={p:h for h,p in (s.split(None,1) for s in data[2:])}
+if found!=expected: sys.exit('Application manifests differ')
+print(*data[:2],len(expected),'matching app manifests')

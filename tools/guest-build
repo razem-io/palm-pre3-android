@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 docker build -t webos-android:pre3 - < Dockerfile.pre3
 target=guest
+if [[ ${1:-} == --system ]]; then target=system; fi
 if [[ ${1:-} == --armv7 ]]; then target=realview; fi
 git -C sources/pre3-kernel archive HEAD | docker run --network none -e TARGET="$target" --rm -i -v "$PWD/out/pre3:/out" -v "$PWD/tools/guest-init.c:/init.c:ro" webos-android:pre3 bash -ec '
 tar xf -
@@ -13,7 +14,7 @@ cp include/linux/compiler-gcc4.h include/linux/compiler-gcc12.h
 arm-linux-gnueabi-gcc -static -Os -o /out/guest-init /init.c
 sed -E "/(CONFIG_PM=|CONFIG_I2C=|CONFIG_MMC=|ASHMEM|AEABI|TMPFS|STAGING|ANDROID|RD_GZIP|DEVTMPFS)/d" arch/arm/configs/versatile_defconfig >.config
 printf "%s\n" CONFIG_PM=n CONFIG_MMC=n CONFIG_I2C=n CONFIG_A6_SUPPORT=n CONFIG_A6=n CONFIG_ANDROID_PMEM=n CONFIG_SENSORS_MT9T013=n CONFIG_ASHMEM=y CONFIG_AEABI=y CONFIG_TMPFS=y CONFIG_STAGING=y CONFIG_STAGING_EXCLUDE_BUILD=n CONFIG_ANDROID=y CONFIG_ANDROID_BINDER_IPC=y CONFIG_ANDROID_LOGGER=y CONFIG_RD_GZIP=y CONFIG_DEVTMPFS=y >>.config
-if test "$TARGET" = realview; then
+if test "$TARGET" != guest; then
     # Only the emulated RealView PB-A8 lacks a reset callback in this tree.
     # QEMU hw/misc/arm_sysctl.c handles RESETCTL bit 2 for this machine.
     sed -i "/^static void __init realview_pba8_init(void)/i static void guest_reset(char mode) { writel(REALVIEW_SYS_LOCKVAL_MASK, __io_address(REALVIEW_SYS_LOCK)); writel(4, __io_address(REALVIEW_SYS_RESETCTL)); }
@@ -21,6 +22,11 @@ if test "$TARGET" = realview; then
     " arch/arm/mach-realview/realview_pba8.c
     sed -i -E "/(VGA_CONSOLE|VERSATILE|CPU_|VMSPLIT|CONFIG_VFP|CONFIG_NEON|CONFIG_ARCH_REALVIEW|CONFIG_BLK_DEV_INITRD|CONFIG_CMDLINE)/d" .config
     printf "%s\n" CONFIG_VGA_CONSOLE=n CONFIG_ARCH_REALVIEW=y CONFIG_MACH_REALVIEW_PBA8=y CONFIG_REALVIEW_HIGH_PHYS_OFFSET=y CONFIG_VMSPLIT_2G=y CONFIG_CPU_V7=y CONFIG_VFP=y CONFIG_NEON=y CONFIG_BLK_DEV_INITRD=y >>.config
+fi
+if test "$TARGET" = system; then
+    sed -i -E "/CONFIG_(SQUASHFS|BLK_DEV_LOOP|INPUT_EVDEV|MTD|BLK_DEV_SD)[ =]/d" .config
+    printf "%s\n" CONFIG_INPUT_EVDEV=y CONFIG_MTD=n CONFIG_BLK_DEV_SD=n CONFIG_SQUASHFS=y CONFIG_BLK_DEV_LOOP=y >>.config
+    sed -i "/static struct clcd_panel xvga = {/,/^};/ {s/= 1024,/= 480,/;s/= 768,/= 800,/;s/= 15748,/= 25612,/;}" arch/arm/mach-realview/core.c
 fi
 yes "" | make oldconfig >/out/$TARGET-config.log
 cp .config /out/$TARGET.config

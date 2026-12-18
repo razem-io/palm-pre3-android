@@ -194,3 +194,35 @@ Der zweite Versuch um 18:17:16 verwendete das Image `8a53699a3bf08e42f43a6ef5896
 Noch offen sind der vollständige Android-Systemstart, Eingabe, Systemdienste und die eigentliche Benutzeroberfläche. Hardware-Composer und GPU-Beschleunigung werden nicht verwendet. Eine explizite Android-Dichteeinstellung und mehrere Ersatzschriften fehlen. Der Grafiktest nutzt Roboto. Die gespeicherten Hardwareprotokolle lassen sich mit `tools/pre3-verify-cycle layers` nachprüfen.
 
 Nach 103,1 Sekunden war der normale USB-Modus wieder da. Anschließend wurden Nova-WR-Mantaray, 2.6.32.9-palm-rib und die 44 App-Manifeste gegen die Sicherung geprüft.
+
+### Android 4.1.2 mit Launcher2 aus dem RAM
+
+Für diese Stufe werden der gesicherte Palm-Kernelconfig, der Rib-Quellbaum und das lokale Docker-Image webos-android:gingerbread wie oben vorausgesetzt. Den USB-Start erst nach Prüfung des Geräts und der lokalen Sicherung ausführen.
+
+```sh
+tools/pre3-sdk 16
+tools/pre3-unpack 16
+tools/guest-build --system
+tools/pre3-kernel --system
+tools/test-pre3-transfer --system
+tools/system-emulate
+tools/check-pre3-ram --system
+```
+
+Der Bootloader erhält nur den Kernel mit einem kleinen initramfs. Der Kernel enthält Loop und SquashFS, die Treiber MMC_BLOCK, MTD und BLK_DEV_SD sind ausgeschaltet. Die Displaykorrektur stammt aus dem Layers-Test. Der Empfänger prüft den SHA-256-Wert der nachgeladenen Datei gegen den eingebauten Wert, bevor er sie über ein schreibgeschütztes Loop-Gerät unter /system einbindet. Der Emulator liest dieselbe Datei aus einem zusätzlichen initramfs-Archiv. Der PTY-Test prüft den seriellen Empfang separat.
+
+Anschließend übernimmt Android init aus dem ARMv7-SDK-Image API 16 Revision 6. Die Startregeln verwenden tmpfs für /data und /cache und eine leere vold.fstab. Es gibt keinen ADB-Dienst, kein externes Speichermedium und keinen Wiederherstellungsdienst. Launcher2, SystemUI, Settings, SettingsProvider, MediaProvider, LatinIME und PackageInstaller sind enthalten. Die Grafikausgabe nutzt Software-Rendering und 240 dpi. Die SDK-Einstellung ro.kernel.qemu=1 ist auch auf dem Telefon gesetzt. Sie aktiviert Kompatibilitätspfade im Framework. Es läuft dort kein Emulator.
+
+Für einen einzelnen Gerätelauf `tools/pre3-cycle system GEPRÜFTE_SHA256` mit der SHA-256 des Startimages aufrufen. Der Bildschirm kann während der Übertragung dunkel bleiben. Nach dem Systemstart soll der Beobachter nach 32 Sekunden die Startmarkierung, Dienste, Fenster und einen Screenshot erfassen. 15 Sekunden nach der Ausgabe fordert er einen Neustart an. Separate Prozesse fordern nach 90 Sekunden ab Paketprüfung bzw. nach 230 Sekunden ab PID 1 einen Neustart an. Sie können einen blockierten Kernel nicht zurücksetzen.
+
+`tools/pre3-verify-cycle system` prüft Startimage, USB-Ablauf, Paket, Helligkeitswert, die durch sys.boot_completed gesetzte RAM-Markierung, Launcher-Fokus und die Prüfsummen der PNG-Blöcke. Der physische Screenshot liegt in out/pre3/system/serial.png, der emulierte in out/pre3/system/armv7.png. Rückkehr zu webOS und App-Manifeste zusätzlich über Novacom prüfen.
+
+#### Gerätelauf am 18.12.2026 um 18:30:46
+
+Das RAM-Image umfasste 3.632.328 Bytes mit SHA-256 `dde3dac476ac099f96776ef3b3eb8447152ee4e04cb25c1439a13decd2195b2a`. Das Telefon bestätigte das 78.135.296 Bytes große Paket `02ec1abaeb9cbcfa835a9360213c58ae7a95920c1ced661711c12ae3654ee4ef`. Nach Android init meldete der Beobachter LCD-Helligkeit 40 und den Abschluss des Starts. 61 Dienste waren angemeldet. Der WindowManager meldete com.android.launcher/com.android.launcher2.Launcher als aktives Fenster. Der 480 × 800 Screenshot (SHA-256 `a20ca030f565fe1935e5c11bc291487eb4ddf5e21f16d08eda95e10a468e062b`) zeigt die Ersteinführung von Launcher2. Die optische Ausgabe dieses Bildes auf dem LCD wurde nicht separat fotografiert.
+
+Touch und Tastatur wurden im Launcher noch nicht getestet. Der Touchcontroller erscheint unter webOS über /dev/ctp_uart, bislang ohne eigenes Linux-Eingabegerät. Die Akkuanzeige ist mangels passender Messwerte unbekannt. Das Protokoll enthält Fehler für Sensoren, Energieverwaltung, WLAN, Download- und Medienverwaltung. Telefonie, Kamera, Ton und WLAN wurden nicht als funktionsfähig nachgewiesen. Android speichert keine Änderungen über den Neustart hinaus.
+
+Ab Ende des Bootloader-Transfers vergingen 141,2 Sekunden bis zum erneuten USB-Modus von webOS. Nach erneutem Start des lokalen Novacom-Dienstes bestätigte `tools/pre3-return backups/pre3-20261218-162600/apps.tar` zweimal Nova-WR-Mantaray, 2.6.32.9-palm-rib und alle 44 Pfade und MD5-Werte der appinfo.json-Dateien. Der Vergleich prüft weder App-Datenbanken noch eine vollständige Wiederherstellung. Eine separate lokale Kopie von Bild, Geräteprotokoll, Startimage, Kernelkonfiguration und Paketkennung liegt unter out/pre3/evidence-183046.
+
+Der wiederholte lokale PTY-Test übertrug alle 78.135.296 Bytes in 112,78 Sekunden und verglich die gespeicherte Datei byteweise. Das frühere Zeitlimit von 90 Sekunden war dafür zu kurz. Ein separater Neubau bestand die Imageprüfung. Seine Prüfsumme weicht vom getesteten Gerätelauf ab. Bei jedem Neubau die neue Prüfsumme prüfen.

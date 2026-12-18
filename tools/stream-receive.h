@@ -39,6 +39,14 @@ static int receive(void) {
     for(int i=0;i<32;i++) snprintf(hex+2*i,3,"%02x",digest.bytes[i]);
     if(strcmp(hex,DIGEST))return 4;
     puts("PRE3_HASH_OK");
+#ifdef SYSTEM_TEST
+    if(fd==1){
+        int f=open("/payload",O_CREAT|O_EXCL|O_WRONLY,0400);
+        if(f<0 || write(f,data,TOTAL)!=TOTAL || close(f)) return 5;
+    }
+    free(data);
+    return 0;
+#else
     mkdir("/system/usr",0755);mkdir("/system/usr/icu",0755);mkdir("/system/framework",0755);
     mkdir("/system/fonts",0755);mkdir("/system/etc",0755);
     mkdir("/system/lib/hw",0755);mkdir("/system/lib/egl",0755);
@@ -51,4 +59,5 @@ static int receive(void) {
     }
     free(data);
     return offset!=TOTAL;
+#endif
 }

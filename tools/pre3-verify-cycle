@@ -3,13 +3,13 @@
 from pathlib import Path
 import hashlib, re, subprocess as sp, sys
 
-if len(sys.argv)!=2 or sys.argv[1] not in ('stream','canvas','layers'):
-    sys.exit('Usage: pre3-verify-cycle stream|canvas|layers')
+if len(sys.argv)!=2 or sys.argv[1] not in ('stream','canvas','layers','system'):
+    sys.exit('Usage: pre3-verify-cycle stream|canvas|layers|system')
 stage=sys.argv[1]
 root=Path(__file__).resolve().parents[1]
 folder=root/'out/pre3'/stage
 cycle=(root/'out'/f'{stage}-cycle.log').read_text()
-serial=(folder/'serial.log').read_text().replace('\r','')
+serial=(folder/'serial.log').read_bytes().partition(b'PRE3_PNG\n')[0].decode(errors='replace').replace('\r','')
 payload=(folder/'payload').read_bytes()
 def require(text, markers):
     lines=text.splitlines()
@@ -19,6 +19,12 @@ def require(text, markers):
         lines=lines[lines.index(marker)+1:]
 require(cycle,['U-Boot checksums and embedded files verified '+hashlib.sha256((folder/'Pre3-RAM.uImage').read_bytes()).hexdigest(),
                'Pre 3 bootie ready','novacom exit 0','Payload sent '+str(len(payload)),'webOS USB returned'])
+if stage=='system':
+    require(serial,['PRE3_SERIAL_START','PRE3_RECEIVE '+hashlib.sha256(payload).hexdigest(),
+                    'PRE3_HASH_OK','PRE3_ANDROID_INIT','PRE3_LIGHT 40','PRE3_COMPLETED=1'])
+    sp.run([root/'tools/check-pre3-ram','--system'],check=True)
+    sp.run([root/'tools/system-result','serial'],check=True)
+    sys.exit(0)
 require(serial,['PRE3_SERIAL_START','Binder v7   OK','Binder probe status 0','Service IPC OK',
                 'PRE3_RECEIVE '+hashlib.sha256(payload).hexdigest(),'PRE3_HASH_OK','PRE3_TRANSFER 0',
                 'PRE3_GUEST_OK Dalvik','PRE3_KERNEL 2.6.32.9-palm-rib','PRE3_ARCH armv7l','Dalvik      OK'])
