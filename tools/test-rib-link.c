@@ -18,6 +18,19 @@ static int test_address(int fd,unsigned long op,struct ifreq *r){
 #include "rib-link.h"
 int main(void){
     (void)link_report;
+    char status[]="ssid=wpa_state=COMPLETED\nwpa_state=4WAY_HANDSHAKE\n";
+    assert(!strcmp(phase(status),"4WAY_HANDSHAKE"));
+    int pair[2];
+    assert(socketpair(AF_UNIX,SOCK_DGRAM,0,pair)==0);
+    monitor_fd=pair[1];
+    const char *events[]={"<3>Trying to associate with test","<3>Associated with test",
+        "<3>CTRL-EVENT-CONNECTED - test","CTRL-EVENT-DISCONNECTED",
+        "<3>WPA: 4-Way Handshake failed","<3>unrelated CTRL-EVENT-CONNECTED",NULL};
+    for(int i=0;events[i];i++)
+        assert(send(pair[0],events[i],strlen(events[i]),0)==(int)strlen(events[i]));
+    wlan_events();
+    assert(attempts==1 && joined==1 && secured==1 && lost==1 && failed==1);
+    close(pair[0]);close(pair[1]);
     assert(!wlan_address());
     test_ip=0xa9fe0101;assert(!wlan_address());
     test_ip=0x7f000001;assert(!wlan_address());

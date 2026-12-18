@@ -112,12 +112,16 @@ int Java_RibTone_path(void *env,void *cls){
     if(!stage('3') && stream_route(1)>=0){
         rc=-6;
         if(!stage('4')){
-            struct pcm_config cfg={.rate=48000,.channels=2,.format=PCM_FORMAT_S16_LE,
-                .period_size=2400,.period_count=2,.start_threshold=2400};
-            struct pcm *pcm=pcm_open(0,0,PCM_OUT,&cfg);
-            if(pcm && pcm_is_ready(pcm))rc=0;
-            stage('5');
-            if(pcm)pcm_close(pcm);
+            /* Split tinyalsa open from parameter setup and mapping.
+             * No HW_PARAMS, PREPARE, START, mmap or sample writes. */
+            int fd=open("/dev/snd/pcmC0D0p",O_RDWR);
+            if(fd>=0){
+                struct snd_pcm_info info={0};
+                if(!stage('8') && ioctl(fd,SNDRV_PCM_IOCTL_INFO,&info)==0 &&
+                   !stage('9'))rc=0;
+                stage('5');
+                close(fd);
+            }
         }
         stage('6');
         if(stream_route(0)<0)rc=-7;

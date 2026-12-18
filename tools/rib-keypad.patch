@@ -1,0 +1,126 @@
+--- a/drivers/input/keyboard/pmic8058-keypad.c
++++ b/drivers/input/keyboard/pmic8058-keypad.c
+@@ -31,4 +31,10 @@
+ #include <linux/input/pmic8058-keypad.h>
+ 
++/* Diagnostic totals only. Never retain a key code or event timestamp. */
++static unsigned int rib_ghost, rib_missed, rib_io;
++module_param(rib_ghost, uint, 0444);
++module_param(rib_missed, uint, 0444);
++module_param(rib_io, uint, 0444);
++
+ #define PM8058_MAX_ROWS		18
+ #define PM8058_MAX_COLS		8
+@@ -257,5 +263,5 @@
+ 					 u16 *old_state)
+ {
+-	int rc, read_rows;
++	int rc, read_rows, data_err = 0;
+ 	u8 scan_val;
+ 	static u8 rows[] = {
+@@ -274,10 +280,11 @@
+ 
+ 	if (old_state)
+-		rc = pmic8058_kp_read_data(kp, old_state, KEYP_OLD_DATA,
++		data_err = pmic8058_kp_read_data(kp, old_state, KEYP_OLD_DATA,
+ 						read_rows);
+ 
+-	rc = pmic8058_kp_read_data(kp, new_state, KEYP_RECENT_DATA,
++	data_err |= pmic8058_kp_read_data(kp, new_state, KEYP_RECENT_DATA,
+ 					 read_rows);
+ 
++	rc = 0;
+ 	if (pm8058_rev(kp->pm_chip) > PM_8058_REV_1p0) {
+ 		/* 4 * 32KHz clocks */
+@@ -285,9 +292,9 @@
+ 
+ 		rc = pmic8058_kp_read(kp, &scan_val, KEYP_SCAN, 1);
+-		scan_val &= 0xFE;
+-		rc = pmic8058_kp_write_u8(kp, scan_val, KEYP_SCAN);
+-	}
+-
+-	return rc;
++		if (!rc)
++			rc = pmic8058_kp_write_u8(kp, scan_val & 0xFE, KEYP_SCAN);
++	}
++
++	return data_err ? data_err : rc;
+ }
+ 
+@@ -348,5 +355,5 @@
+ 				{
+ 					//printk("Ghost key %d %d 0x%x 0x%x 0x%x 0x%x 0x%x\n", i, j, mask, new_state[i], new_state[j], inverted_state0, inverted_state1);
+-					return 0; // yeap ghost key
++					return -EAGAIN; /* keep last reported matrix */
+ 				}
+ 			}
+@@ -425,35 +432,34 @@
+ }
+ 
++static void rib_apply_matrix(struct pmic8058_kp *kp, u16 *state)
++{
++    /* The original driver copied even a rejected matrix. The next valid
++     * scan could then suppress a real press or lose a release. */
++    if (pmic8058_detect_ghost_keys(kp, state) ||
++        __pmic8058_kp_scan_matrix(kp, state, kp->keystate)) {
++        rib_ghost++;
++        return;
++    }
++    memcpy(kp->keystate, state, kp->pdata->num_rows * sizeof(*state));
++}
++
+ static int pmic8058_kp_scan_matrix(struct pmic8058_kp *kp, unsigned int events)
+ {
+-	u16 new_state[PM8058_MAX_ROWS];
+-	u16 old_state[PM8058_MAX_ROWS];
+-	int rc;
+-
+-	switch (events) {
+-	case 0x1:
+-		rc = pmic8058_kp_read_matrix(kp, new_state, NULL);
+-		if (pmic8058_detect_ghost_keys(kp, new_state))
+-			return -EINVAL;
+-		__pmic8058_kp_scan_matrix(kp, new_state, kp->keystate);
+-		memcpy(kp->keystate, new_state, sizeof(new_state));
+-	break;
+-	case 0x3: /* two events - eventcounter is gray-coded */
+-		rc = pmic8058_kp_read_matrix(kp, new_state, old_state);
+-		__pmic8058_kp_scan_matrix(kp, old_state, kp->keystate);
+-		__pmic8058_kp_scan_matrix(kp, new_state, old_state);
+-		memcpy(kp->keystate, new_state, sizeof(new_state));
+-	break;
+-	case 0x2:
+-		dev_dbg(kp->dev, "Some key events are missed\n");
+-		rc = pmic8058_kp_read_matrix(kp, new_state, old_state);
+-		__pmic8058_kp_scan_matrix(kp, old_state, kp->keystate);
+-		__pmic8058_kp_scan_matrix(kp, new_state, old_state);
+-		memcpy(kp->keystate, new_state, sizeof(new_state));
+-	break;
+-	default:
+-		rc = -1;
+-	}
+-	return rc;
++    u16 current_keys[PM8058_MAX_ROWS], prior[PM8058_MAX_ROWS];
++    int rc;
++    if (!events || events > 3)
++        return -EINVAL;
++    /* Gray-coded counter. 3 means two transitions, 2 means overflow. */
++    if (events == 2)
++        rib_missed++;
++    rc = pmic8058_kp_read_matrix(kp, current_keys, events == 1 ? NULL : prior);
++    if (rc) {
++        rib_io++;
++        return rc;
++    }
++    if (events != 1)
++        rib_apply_matrix(kp, prior);
++    rib_apply_matrix(kp, current_keys);
++    return 0;
+ }
+ 
+@@ -580,4 +586,5 @@
+ 
+ 	rc = pmic8058_kp_read(kp, &ctrl_val, KEYP_CTRL, 1);
++	if (rc) { rib_io++; return IRQ_HANDLED; }
+ 	events = ctrl_val & KEYP_CTRL_EVNTS_MASK;
+ 

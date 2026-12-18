@@ -12,12 +12,15 @@ public final class InputTest extends Activity {
     private TextView status;
     private int keys,drags;
     private int moves,draws,future,maxLag,maxKeyLag,finished;
+    private long pending=-1;
+    private int frames,late,worst;
     private final Runnable publish=new Runnable(){
         public void run(){
+            update();
             try {
                 java.io.File file=new java.io.File(getFilesDir(),"timing.tmp");
                 java.io.DataOutputStream out=new java.io.DataOutputStream(new java.io.FileOutputStream(file));
-                try {out.writeBytes(finished+" "+moves+" "+draws+" "+future+" "+maxLag+" "+maxKeyLag);}
+                try {out.writeBytes(finished+" "+moves+" "+draws+" "+future+" "+maxLag+" "+maxKeyLag+" "+frames+" "+late+" "+worst);}
                 finally {out.close();}
                 file.renameTo(new java.io.File(getFilesDir(),"timing"));
             } catch(java.io.IOException ignored){}
@@ -48,7 +51,19 @@ public final class InputTest extends Activity {
         page.setBackgroundColor(0xff102433);
         TextView title=label("Pre 3   /   Eingabetest",22);
         title.setTextColor(0xff7ee8ca);page.addView(title);
-        field=new EditText(this);
+        field=new EditText(this){
+            protected void onDraw(android.graphics.Canvas canvas){
+                super.onDraw(canvas);
+                if(pending>=0){
+                    int ms=age(pending);
+                    frames++;
+                    if(ms>50)late++;
+                    worst=Math.max(worst,ms);
+                    pending=-1;
+                    deferStats();
+                }
+            }
+        };
         field.setHint("Hier abc123 tippen");
         field.setSingleLine(true);field.setSaveEnabled(false);
         field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -90,8 +105,14 @@ public final class InputTest extends Activity {
     }
     public boolean dispatchKeyEvent(KeyEvent e){
         if(status!=null && e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0 &&
-           e.getDeviceId()==0){keys++;maxKeyLag=Math.max(maxKeyLag,age(e.getEventTime()));update();deferStats();}
+           e.getDeviceId()==0){
+            keys++;
+            maxKeyLag=Math.max(maxKeyLag,age(e.getEventTime()));
+            if(pending<0)pending=e.getEventTime();
+            field.invalidate();
+            deferStats();
+        }
         return super.dispatchKeyEvent(e);
     }
-    protected void onPause(){field.setText("");super.onPause();}
+    protected void onPause(){pending=-1;field.setText("");super.onPause();}
 }

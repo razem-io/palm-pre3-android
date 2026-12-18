@@ -128,7 +128,7 @@ static void silent_path(void){
     int last=0;
     for(int i=0;i<400 && access("/data/rib-path",R_OK);i++){
         int stage=number("/data/rib-stage");
-        if(stage>=1 && stage<=7 && stage!=last){
+        if(stage>=1 && stage<=9 && stage!=last){
             printf("PRE3_PATH stage=%d\n",stage);
             last=stage;
         }
@@ -140,12 +140,19 @@ static void timing_report(void){
     printf("PRE3_CLOCK requests=%d pans_held=%d\n",
         number("/sys/module/evdev/parameters/rib_clock_requests"),
         number("/sys/module/evdev/parameters/rib_held_pans"));
+    printf("PRE3_KEYPAD ambiguous=%d overflow=%d errors=%d\n",
+        number("/sys/module/pmic8058_keypad/parameters/rib_ghost"),
+        number("/sys/module/pmic8058_keypad/parameters/rib_missed"),
+        number("/sys/module/pmic8058_keypad/parameters/rib_io"));
     FILE *f=fopen("/data/data/local.rib.input/files/timing","r");
     if(!f)return;
     unsigned finished,moves,draws,future,lag,keys;
     if(fscanf(f,"%u%u%u%u%u%u",&finished,&moves,&draws,&future,&lag,&keys)==6)
         printf("PRE3_TIMING gestures=%u moves=%u draws=%u future=%u max_move_ms=%u max_key_ms=%u\n",
                finished,moves,draws,future,lag,keys);
+    unsigned frames,late,worst;
+    if(fscanf(f,"%u%u%u",&frames,&late,&worst)==3)
+        printf("PRE3_KEY_TIMING frames=%u over50=%u max_ms=%u\n",frames,late,worst);
     fclose(f);
 }
 static void observe(void){
@@ -206,6 +213,7 @@ static void observe(void){
         puts("PRE3_CONTROL");
         for(int i=0;i<45;i++){
             struct pollfd p={1,POLLIN,0};
+            wlan_events();
             int n=poll(&p,1,1000);
             if(n<0 || (n>0 && !(p.revents&POLLIN)))break;
             if(n>0){

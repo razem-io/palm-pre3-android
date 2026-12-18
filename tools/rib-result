@@ -79,3 +79,8 @@ if timing:
     gestures,moves,draws,future,move_lag,key_lag=map(int,timing[-1])
     print('Test app gestures',gestures,'moves',moves,'draws while held',draws,'max delivery delay (ms)',move_lag,key_lag)
     if future:sys.exit('Input events from the future')
+for pattern in (r'KEYPAD ambiguous=-?\d+ overflow=-?\d+ errors=-?\d+',
+                r'KEY_TIMING frames=\d+ over50=\d+ max_ms=\d+',
+                r'WPA state=[A-Z0-9_]+ saved=-?\d+ disabled=-?\d+ monitor=[01] attempts=\d+ joined=\d+ secured=\d+ lost=\d+ failures=\d+'):
+    reports=re.findall('^PRE3_('+pattern+')$',data,re.M)
+    if reports:print(reports[-1])
