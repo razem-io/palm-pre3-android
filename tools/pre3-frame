@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Decode a device framebuffer dump only after length and checksum validation."""
+from pathlib import Path
+import re, struct, sys, zlib
+
+path=Path(sys.argv[1])
+raw=path.read_bytes().replace(b'\r',b'')
+match=re.search(rb'^PRE3_FRAME (\d+) (\d+) (\d+)\n([a-f0-9\n]+)\nPRE3_END ([a-f0-9]{8})$',raw,re.M)
+if not match: sys.exit('Incomplete frame')
+channels=tuple(map(int,match.groups()[:3]))
+if len(set(channels))!=3 or not set(channels)<=set(range(0,25,8)):
+    sys.exit('Unexpected channel layout')
+runs=bytes.fromhex(match[4].decode())
+pixels=bytearray()
+checksum=2166136261
+for n,color in struct.iter_unpack('>HI',runs):
+    if not n or len(pixels)+3*n>480*800*3: sys.exit('Invalid run')
+    pixels.extend(bytes((color>>offset)&255 for offset in channels)*n)
+    for _ in range(n):
+        checksum=((checksum^color)*16777619)&0xffffffff
+if len(pixels)!=480*800*3 or checksum!=int(match[5],16):
+    sys.exit('Framebuffer checksum or length mismatch')
+def chunk(kind,data):
+    return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+rows=b''.join(b'\0'+pixels[i:i+1440] for i in range(0,len(pixels),1440))
+png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>2I5B',480,800,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b'')
+path.with_suffix('.png').write_bytes(png)
+print('Verified framebuffer',480,800,hex(checksum),channels)

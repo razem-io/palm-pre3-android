@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""One verified RAM test, never a retry. Only send the fixed payload on a matching request."""
+import hashlib, os, select, subprocess as sp, sys, time, tty
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parents[1])
+nv='sources/sdk/novacom/build-novacom/novacom'
+if len(sys.argv)!=3 or sys.argv[1] not in ('display','serial','stream'):
+    sys.exit('Usage: pre3-cycle display|serial|stream VERIFIED_SHA256')
+stage,digest=sys.argv[1:]
+out=Path('out/pre3')/stage
+sp.run(['tools/check-pre3-ram','--'+stage],check=True)
+data=(out/'Pre3-RAM.uImage').read_bytes()
+if hashlib.sha256(data).hexdigest()!=digest: sys.exit('Hash mismatch')
+def mode():
+    return sp.check_output(['tools/usb'],text=True,timeout=4).strip()
+def ports():
+    return set(Path('/dev').glob('cu.usbmodem*'))
+payload=(out/'payload').read_bytes() if stage=='stream' else None
+ready=b'PRE3_RECEIVE '+hashlib.sha256(payload).hexdigest().encode()+b'\n' if payload else None
+def transfer(port):
+    deadline=time.monotonic()+70
+    sent=0
+    while sent<len(payload):
+        if time.monotonic()>deadline: raise TimeoutError('Transfer timed out')
+        if select.select([],[port],[],1)[1]:
+            try:
+                sent+=os.write(port,payload[sent:sent+4096])
+                time.sleep(.002)
+            except BlockingIOError: pass
+    print('Payload sent',sent,flush=True)
+before=ports()
+recent=b''
+if mode()!='0830:8052 Pre 3 webOS': sys.exit('Expected webOS')
+sp.run(['tools/pre3-recover','--once'],check=True)
+devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()
+if len(devices)!=1 or devices[0].split()[2:4]!=['usb','mantaray-bootie'] or mode()!='0830:8051 Pre 3 bootie':
+    sys.exit('Wrong device or mode')
+print(time.ctime(),len(data),'bytes to RAM',flush=True)
+try:
+    print('novacom exit',sp.run([nv,'boot','mem://'],input=data,timeout=45).returncode,flush=True)
+except sp.TimeoutExpired:
+    print('Transfer timeout',flush=True)
+start=time.monotonic()
+last=None
+fd=None
+with (out/'serial.log').open('wb') as log:
+    while time.monotonic()-start<165:
+        state=mode()
+        if state!=last:
+            print(round(time.monotonic()-start,1),state,flush=True)
+            last=state
+        if state=='0830:8052 Pre 3 webOS':
+            print('webOS USB returned',flush=True)
+            sys.exit(0)
+        new=ports()-before
+        if fd is None and '0525:a4a7' in state and len(new)==1:
+            fd=os.open(new.pop(),os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
+            tty.setraw(fd)
+        if fd is None:
+            time.sleep(.35)
+        else:
+            try:
+                if select.select([fd],[],[],.35)[0]:
+                    buf=os.read(fd,32768)
+                    if not buf: raise OSError()
+                    log.write(buf)
+                    log.flush()
+                    recent=(recent+buf)[-8192:]
+                    if ready and ready in recent:
+                        ready=None
+                        transfer(fd)
+            except OSError:
+                os.close(fd)
+                fd=None
+                time.sleep(.35)
+sys.exit('webOS not detected within 165s')

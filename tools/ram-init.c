@@ -15,30 +15,53 @@
 #include <sys/wait.h>
 #include "font.inc"
 
+#ifdef SERIAL_TEST
+#include "serial-report.h"
+#ifdef STREAM_TEST
+#include "stream-receive.h"
+#endif
+#endif
 extern int binder_probe(void);
+static int painted;
 static void report(const char *msg, int y, unsigned color) {
     printf("%s\n",msg);
     fflush(stdout);
     int fd=open("/dev/fb0",O_RDWR);
-    if(fd<0) return;
-    struct fb_var_screeninfo v;
-    struct fb_fix_screeninfo f;
+    if(fd<0){perror("fb0");return;}
+    struct fb_var_screeninfo v={0};
+    struct fb_fix_screeninfo f={0};
     if(ioctl(fd,FBIOGET_VSCREENINFO,&v) || ioctl(fd,FBIOGET_FSCREENINFO,&f) ||
        v.xres!=480 || v.yres!=800 || v.bits_per_pixel!=32 ||
        f.line_length!=1920 || v.xoffset || v.yoffset>1600 ||
        f.smem_len < (v.yoffset+800)*1920 || y>750 || strlen(msg)>18) {
+        printf("FB_REJECT %ux%u bpp=%u stride=%u off=%u,%u len=%u\n",v.xres,v.yres,v.bits_per_pixel,f.line_length,v.xoffset,v.yoffset,f.smem_len);
         close(fd); return;
     }
     unsigned *pixels=mmap(0,f.smem_len,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
     if(pixels!=MAP_FAILED) {
         unsigned *screen=pixels+v.yoffset*480;
-        if(!y) for(int i=0;i<480*800;i++) screen[i]=0xff12232b;
+        if(!y){for(int i=0;i<480*800;i++) screen[i]=0xff12232b; painted=1;}
         for(int i=0;msg[i];i++) for(int a=0;a<48;a++) for(int b=0;b<24;b++)
             if(fontdata_8x16[(unsigned char)msg[i]*16+a/3] & (128>>(b/3)))
                 screen[(y+a)*480+24+i*24+b]=color;
-        ioctl(fd,FBIOBLANK,FB_BLANK_UNBLANK);
+        int blank=ioctl(fd,FBIOBLANK,FB_BLANK_UNBLANK);
         v.activate=FB_ACTIVATE_VBL;
-        ioctl(fd,FBIOPAN_DISPLAY,&v);
+        int pan=ioctl(fd,FBIOPAN_DISPLAY,&v);
+#ifdef SERIAL_TEST
+        int brightness=light();
+        usleep(80000);
+        unsigned matches=0,ink=0;
+        volatile unsigned *readback=screen;
+        for(int i=0;msg[i];i++) for(int a=0;a<48;a++) for(int b=0;b<24;b++)
+            if(fontdata_8x16[(unsigned char)msg[i]*16+a/3] & (128>>(b/3))) {
+                ink++;
+                matches+=readback[(y+a)*480+24+i*24+b]==color;
+            }
+        printf("FB y=%d blank=%d pan=%d lcd=%d pixels=%u/%u\n",y,blank,pan,brightness,matches,ink);
+        if(y==650 && painted) dump_frame(readback,&v);
+#else
+        (void)blank; (void)pan;
+#endif
         munmap(pixels,f.smem_len);
     }
     close(fd);
@@ -85,6 +108,9 @@ int main(void) {
     }
     if(misc) fclose(misc);
     sleep(1);
+#ifdef SERIAL_TEST
+    serial_start();
+#endif
     report("HP PRE 3",0,0xffd0ecee);
     report("Android RAM test",80,0xffffffff);
     int fd=open("/dev/binder",O_RDWR),proto=0;
@@ -96,8 +122,16 @@ int main(void) {
     int list=binder_probe();
     printf("Binder probe status %d\n",list);
     result("Service IPC",310,manager>0 && !list && waitpid(manager,NULL,WNOHANG)==0);
+#ifdef STREAM_TEST
+    alarm(120);
+    int rc=receive();
+    printf("PRE3_TRANSFER %d\n",rc);
+    if(rc) {sleep(2);restart(0);}
+#endif
+#ifndef DISPLAY_ONLY
     int vm=run((char *[]){"/system/bin/dalvikvm","-Xint:portable","-Xmx16m","-classpath","/smoke.jar","Smoke",NULL});
     result("Dalvik",400,vm==0);
+#endif
     report("Restart in 12 s",650,0xffd0ecee);
     sleep(12);
     restart(0);

@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../out/pre3"
+test -f stream/emulated.cpio
+python3 - <<'PY'
+from pathlib import Path
+src=Path('stream')
+buf=bytearray((src/'emulated.cpio').read_bytes())
+data=(src/'payload').read_bytes()
+pos=buf.index(data)
+buf[pos+len(data)//2]^=1
+(src/'corrupt.cpio').write_bytes(buf)
+PY
+trap 'rm -f stream/corrupt.cpio' EXIT
+docker run --network none --rm -v "$PWD:/guest:ro" webos-android:gingerbread \
+ timeout 45 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 \
+ -nographic -no-reboot -nic none -kernel /guest/realview-zImage -initrd /guest/stream/corrupt.cpio \
+ -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1" >stream/negative.log 2>&1
+grep -aF 'PRE3_TRANSFER 4' stream/negative.log
+grep -aF 'Restarting system' stream/negative.log
+if grep -aE 'PRE3_HASH_OK|PRE3_GUEST_OK|Kernel panic' stream/negative.log; then exit 1; fi

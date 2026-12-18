@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+pkg=$(command -v icupkg || echo /opt/homebrew/opt/icu4c/sbin/icupkg)
+src=out/pre3/api16/system/usr/icu/icudt48l.dat
+dest=out/pre3/serial
+mkdir -p "$dest"
+"$pkg" -l --ignore-deps "$src" | grep -vE '(^|/)(root|en|en_US|en_US_POSIX|res_index|[a-zA-Z0-9]{5,})\.res$|^(nfc.nrm|nfkc.nrm|cnvalias.icu|uts46.nrm|coll/ucadata.icu|brkitr/(char|line|sent|word).brk)$' >"$dest/remove.txt"
+"$pkg" --ignore-deps -r "$dest/remove.txt" "$src" "$dest/icudt48l.dat"

@@ -8,10 +8,26 @@ docker build -t webos-android:pre3 - < Dockerfile.pre3
 mode=kernel
 output="$PWD/out/pre3"
 delay=5
+stage=base
 if [[ ${1:-} == --ram ]]; then
     tools/prepare-binder
     tools/ram-pack --vm --boot
     mode=ram
+elif [[ ${1:-} == --stream || ${1:-} == --display || ${1:-} == --serial ]]; then
+    mode=ram
+    stage=${1#--}
+    output="$output/$stage"
+    mkdir -p "$output"
+    cp out/pre3/config "$output/config"
+    tools/prepare-binder
+    cp -R out/pre3/binder-api "$output/"
+    if [[ $stage == serial ]]; then
+        tools/icu-test-pack
+        RAM_OUTPUT="$output" tools/ram-pack --boot --vm --small-icu
+    else
+        RAM_OUTPUT="$output" tools/ram-pack --boot
+        if [[ $stage == stream ]]; then tools/stream-pack; fi
+    fi
 elif [[ ${1:-} == --mini15 ]]; then
     mode=mini
     delay=15
@@ -21,7 +37,7 @@ elif [[ ${1:-} == --mini15 ]]; then
 elif [[ ${1:-} == --mini ]]; then
     mode=mini
 fi
-git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e MODE="$mode" -e DELAY="$delay" -v "$PWD/tools/mini-init.S:/mini.S:ro" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/tools/ram-binder.c:/probe.c:ro" -v "$output:/out" webos-android:pre3 bash -ec '
+git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e STAGE="$stage" -v "$PWD/tools/stream-receive.h:/stream-receive.h:ro" -v "$PWD/tools/serial-report.h:/serial-report.h:ro" -e MODE="$mode" -e DELAY="$delay" -v "$PWD/tools/mini-init.S:/mini.S:ro" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/tools/ram-binder.c:/probe.c:ro" -v "$output:/out" webos-android:pre3 bash -ec '
 tar xf -
 sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
@@ -35,10 +51,22 @@ if test "$MODE" != kernel; then
         arm-linux-gnueabi-gcc -DDELAY=$DELAY -nostdlib -static -s -Wl,--build-id=none -o /ram/init /mini.S
         cp /ram/init /out/mini-init
     else
+    flags=""
+    if test "$STAGE" != base; then
+        flags="-DSERIAL_TEST"
+        if test "$STAGE" = stream; then
+            flags="$flags -DSTREAM_TEST -I/out"
+            grep "^#define SHA256_" include/crypto/sha.h >/sha-kernel.h
+            sed -n "/^struct sha256_state {/,/^};/p" include/crypto/sha.h >>/sha-kernel.h
+            sed -n "/^static inline u32 Ch/,/^static int sha224_init/{ /^static int sha224_init/!p; }; /^static int sha256_init/,/^static int sha224_final/{ /^static int sha224_final/!p; }" crypto/sha256_generic.c >>/sha-kernel.h
+        fi
+        if test "$STAGE" = display; then flags="$flags -DDISPLAY_ONLY"; fi
+        sed -i "s/^CONFIG_USB_ROCKHOPPER=y/# CONFIG_USB_ROCKHOPPER is not set/;s/^# CONFIG_USB_G_SERIAL is not set/CONFIG_USB_G_SERIAL=y/" .config
+    fi
     tar xf /out/ram.tar -C /ram
     rm /ram/launch
     sed -n "/^#define FONTDATAMAX/,/^};/p" drivers/video/console/font_8x16.c >/font.inc
-    arm-linux-gnueabi-gcc -static -Os -Wall -I/out/binder-api -include stdint.h -include string.h -o /ram/init /init.c /probe.c /out/binder-api/binder.c
+    arm-linux-gnueabi-gcc $flags -static -s -Os -Wall -I/out/binder-api -include stdint.h -include string.h -o /ram/init /init.c /probe.c /out/binder-api/binder.c
     cp /ram/init /out/ram-init
     fi
     echo "nod /dev/console 0600 0 0 c 5 1" >/nodes
@@ -48,6 +76,7 @@ sed -i "s/^# CONFIG_VMSPLIT_3G is not set/CONFIG_VMSPLIT_3G=y/;s/^CONFIG_VMSPLIT
 fi
 yes "" | make oldconfig > /out/oldconfig.log
 cp .config /out/$MODE.config
+if test "$STAGE" != base; then grep -qx CONFIG_USB_G_SERIAL=y .config; fi
 grep -qx CONFIG_MACH_RIB=y .config
 if test "$MODE" != kernel; then
     grep -qx CONFIG_VMSPLIT_2G=y .config

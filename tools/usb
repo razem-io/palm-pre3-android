@@ -14,6 +14,8 @@ def walk(devices):
                     0x8071: "TouchPad bootie", 0x8072: "TouchPad webOS",
                     0x8076: "TouchPad webOS Ethernet", 0x8077: "TouchPad USB Passthrough"}
             yield f"0830:{pid:04x} {mode.get(pid, 'Palm USB')}"
+        elif (vid,pid)==(0x0525,0xa4a7):
+            yield "0525:a4a7 CDC ACM"
         elif vid in (0x18d1, 0x05c6):
             yield f"{vid:04x}:{pid:04x} Google/Qualcomm USB, Modell unbestätigt"
         yield from walk(dev.get("IORegistryEntryChildren", []))
