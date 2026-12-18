@@ -119,7 +119,11 @@ else
     grep -qx CONFIG_VMSPLIT_3G=y .config
 fi
 if test "$MODE" != mini; then grep -qx CONFIG_ANDROID_BINDER_IPC=y .config; fi
-make -j8 -k LDFLAGS_BUILD_ID= KCFLAGS="-mno-unaligned-access -std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
+# Palm ARM memset.S advances r0. GCC 12 may otherwise reuse r0 as
+# the original destination and run past the last ALSA constraint mask.
+compat=""
+if test "$STAGE" = system; then compat="-fno-builtin-memset"; fi
+make -j8 -k LDFLAGS_BUILD_ID= KCFLAGS="$compat -mno-unaligned-access -std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
 arm-linux-gnueabi-objdump -h vmlinux | head -15
 if test "$MODE" != kernel; then
     arm-linux-gnueabi-objdump -h vmlinux | grep -Eq "[.]text.head +[0-9a-f]+ +80208000 "
