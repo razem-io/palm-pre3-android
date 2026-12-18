@@ -313,3 +313,7 @@ Der nächste RAM-Kernel übernimmt abgewiesene Tastaturmatrizen nicht mehr als g
 PRE3_WPA liefert eine feste Zustandsbezeichnung und Zähler aus einem zweiten ATTACH-Socket. saved und disabled gelten für die gesamte Liste im flüchtigen Testsystem. joined zählt Assoziationsmeldungen, secured zählt CTRL-EVENT-CONNECTED. Den aktuellen Zustand mit PRE3_LINK und PRE3_IPV4 abgleichen. Nur ein isoliertes Testnetz verwenden. Keine Zugangsdaten protokollieren.
 
 Der stumme Audiotest trennt das Öffnen des PCM-Geräts (4) von INFO (8) und dessen erfolgreicher Rückkehr (9). Danach folgen Schließen (5) und Rückbau der Route (6, 7). Keine Parameter setzen und keine Samples senden.
+
+### kbd1 auf dem Pre 3
+
+Image `cc3514c3191446206bb46626345315ebd75a69a0aca7b1f2f67d00d5708c519b` aus Commit 51691ea. QEMU und physischer Launcher erfolgreich. Der Wechsel aus clock2 in bootie gelang per USB. Im ersten Messabschnitt brauchten 13 von 92 Zeichenzyklen im Eingabefeld über 50 ms, der langsamste 85 ms. Die längste gemessene Zeit bis zur App betrug 29 ms. Alle drei Treiberzähler blieben bei null. Diese Stichprobe erlaubt keine Aussage über physisch nie erkannte Anschläge. Der synthetische Test `tools/test-rib-keypad` prüft den Übergang von einer mehrdeutigen Matrix zu einer eindeutigen Taste. WLAN-Scan, ATTACH und Mixer-Metadaten erfolgreich.
