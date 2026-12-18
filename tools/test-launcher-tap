@@ -1,0 +1,30 @@
+#!/bin/bash
+# Inject a fixed Launcher tap only into a separate QEMU initramfs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=out/pre3/tap-test
+mkdir -p "$dest"
+(
+ cd "$dest"
+ sed '/^    start awake$/a\
+    start testtap
+' ../boot16/test.rc >init.rc
+ cat >>init.rc <<'RC'
+
+service testtap /system/bin/sh /tap.sh
+    disabled
+    oneshot
+RC
+ cat >tap.sh <<'SH'
+sleep 3
+/system/bin/sh /system/bin/input tap 394 738
+echo PRE3_TAP_EXIT=$? >/dev/console
+SH
+ { cat ../system/emulated.cpio; printf 'init.rc\ntap.sh\n'|cpio -o -H newc; } >test.cpio
+)
+docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" webos-android:gingerbread \
+ timeout 130 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 \
+ -nographic -no-reboot -nic none -kernel /guest/system-zImage -initrd /guest/tap-test/test.cpio \
+ -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1 androidboot.hardware=pre3" >"$dest/armv7.log" 2>&1
+grep -aq 'PRE3_TAP_EXIT=0' "$dest/armv7.log"
+python3 tools/system-result tap-test

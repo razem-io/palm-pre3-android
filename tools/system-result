@@ -3,8 +3,9 @@
 import re, struct, sys, zlib
 from pathlib import Path
 src=sys.argv[1]
-if src not in ('armv7','serial'): sys.exit('Expected armv7 or serial')
+if src not in ('armv7','serial','tap-test'): sys.exit('Expected armv7 or serial')
 root=Path(__file__).resolve().parents[1]/'out/pre3/system'
+if src=='tap-test': root=root.parent/'tap-test';src='armv7'
 raw=(root/(src+'.log')).read_bytes()
 if src=='armv7': raw=raw.replace(b'\r\n',b'\n')
 log,_,tail=raw.partition(b'PRE3_PNG\n')
