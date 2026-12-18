@@ -61,3 +61,7 @@ if gestures and contacts:
     drags,frames=map(int,gestures[-1])
     if not drags<=min(frames,down):sys.exit('Inconsistent motion counters')
     print('Contacts with movement',drags,'motion frames',frames)
+mixer=re.findall(r'^PRE3_AUDIO_CHECK invalid_mask=(-?\d+)$',data,re.M)
+if mixer:
+    mask=int(mixer[-1])
+    print('Speaker settings metadata', 'all matched' if mask==0 else 'unverified, mask '+str(mask))

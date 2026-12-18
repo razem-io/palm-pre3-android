@@ -17,7 +17,7 @@ service testtap /system/bin/sh /tap.sh
 RC
  cat >tap.sh <<'SH'
 sleep 3
-/system/bin/sh /system/bin/input tap 394 738
+/system/bin/sh /system/bin/input tap 394 666
 echo PRE3_TAP_EXIT=$? >/dev/console
 SH
  { cat ../system/emulated.cpio; printf 'init.rc\ntap.sh\n'|cpio -o -H newc; } >test.cpio
