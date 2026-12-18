@@ -26,7 +26,7 @@ with disk.open('rb') as f:
         require(int(re.search(name.encode()+rb'\s*=\s*(\d+)',meta)[1])==value,name)
     require([int(i) for i in re.findall(rb'"pv0",\s*(\d+)',meta)]==[0,71,79,81,84,102,119,811],'Unknown LVM layout')
     base=pv+16512*512
-    for pos in [953472*512,base,base+71*8388608]:
+    for pos in [1067648*512,base,base+71*8388608]:
         f.seek(pos+1080)
         require(f.read(2)==b'\x53\xef','Ext filesystem')
     f.seek(base+119*8388608+510)
@@ -50,6 +50,6 @@ def extract(start,length,path):
             return data
 with tarfile.open(files/'boot.tar') as t:
     for name in ['uImage-2.6.32.9-palm-rib','update-uimage']:
-        require(extract(953472*512,64000*512,'/'+name)==t.extractfile('boot/'+name).read(),'Boot mismatch')
+        require(extract(1067648*512,65536*512,'/'+name)==t.extractfile('boot/'+name).read(),'Boot mismatch')
 require(b'Nova-WR-Mantaray' in extract(base,71*8388608,'/etc/palm-build-info'),'Wrong root volume')
 print('Both boot files recovered byte-for-byte, webOS root readable')
