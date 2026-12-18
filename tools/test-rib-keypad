@@ -1,0 +1,14 @@
+#!/bin/bash
+# Run the patched scan logic against synthetic matrix snapshots, without USB.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+file=drivers/input/keyboard/pmic8058-keypad.c
+git -C sources/pre3-kernel archive HEAD "$file" | docker run --rm -i --network none \
+    -v "$PWD/tools:/src:ro" -e FILE="$file" webos-android:pre3 bash -ec '
+    cd /tmp
+    tar xf -
+    patch -p1 --fuzz=0 < /src/rib-keypad.patch
+    sed -n "/^static int __pmic8058_kp_scan_matrix(/,/^static int pmic8058_kp_scan_matrix(/{ /^static int pmic8058_kp_scan_matrix(/d;p; }" "$FILE" >scan.h
+    gcc -I/tmp -Wall -Werror /src/test-rib-keypad.c -o check
+    ./check
+'
