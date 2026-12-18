@@ -16,6 +16,7 @@ timeout 45 qemu-system-arm -audiodev none,id=snd0 -machine versatilepb -cpu arm9
 ' < out/pre3/system.tar | tee out/pre3/virt.log
 grep -aq 'PRE3_GUEST_OK Dalvik' out/pre3/virt.log
 if [[ $init == ram-init ]]; then
+    grep -aq 'PRE3_IPC_OK pre3.probe' out/pre3/virt.log
     grep -aEq 'Service IPC +OK' out/pre3/virt.log
     grep -aEq 'Dalvik +OK' out/pre3/virt.log
 else
@@ -23,5 +24,3 @@ else
     grep -aq 'Binder protocol 7' out/pre3/virt.log
     grep -aq 'Service list status 0' out/pre3/virt.log
 fi
-
-grep -aq 'Found 0 services:' out/pre3/virt.log

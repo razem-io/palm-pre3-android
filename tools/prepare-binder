@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=out/pre3/binder-api
+mkdir -p "$dest"/{linux,cutils}
+for file in binder.c binder.h; do
+    if [[ ! -s "$dest/$file" ]]; then
+        curl -fsSL "https://android.googlesource.com/platform/frameworks/base/+/android-4.1.2_r1/cmds/servicemanager/$file?format=TEXT" | base64 -D > "$dest/$file"
+    fi
+done
+git -C sources/pre3-kernel show HEAD:drivers/staging/android/binder.h > "$dest/linux/binder.h"
+cd "$dest"
+shasum -a 256 -c <<'HASH'
+60e394b5ae63fe05a36ea7148bfb56565eee54a9e6e08f387bac3ab23878b033  binder.c
+b6f4151e2c345755206289081764b62053c77e4f9a461fbd5b51d0709a031b67  binder.h
+HASH
+echo '#define ALOGE(...) fprintf(stderr,__VA_ARGS__)' >cutils/log.h

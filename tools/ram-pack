@@ -16,7 +16,7 @@ if '--vm' in sys.argv or '--framework' in sys.argv:
         jars+=['core-junit','bouncycastle','ext','framework']
     for jar in jars:
         files.update(['framework/'+jar+ext for ext in ('.jar','.odex')])
-if '--boot' in sys.argv: files.update(['bin/service','bin/servicemanager'])
+if '--boot' in sys.argv: files.add('bin/servicemanager')
 # Read DT_NEEDED from the exact SDK version instead of guessing libraries.
 deps=sp.check_output(['docker','run','--rm','--network','none','-v',f'{base}/system:/system:ro','webos-android:pre3','sh','-ec',
                       'cd /system; arm-linux-gnueabi-readelf -d bin/* lib/*.so'],text=True)

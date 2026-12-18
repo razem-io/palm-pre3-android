@@ -7,10 +7,11 @@ docker build -t webos-android:kernel - < Dockerfile
 docker build -t webos-android:pre3 - < Dockerfile.pre3
 mode=kernel
 if [[ ${1:-} == --ram ]]; then
+    tools/prepare-binder
     tools/ram-pack --vm --boot
     mode=ram
 fi
-git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e MODE="$mode" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/out/pre3:/out" webos-android:pre3 bash -ec '
+git -C sources/pre3-kernel archive HEAD | docker run --rm -i --network none -e MODE="$mode" -v "$PWD/tools/ram-init.c:/init.c:ro" -v "$PWD/tools/ram-binder.c:/probe.c:ro" -v "$PWD/out/pre3:/out" webos-android:pre3 bash -ec '
 tar xf -
 sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
@@ -22,7 +23,7 @@ if test "$MODE" = ram; then
     tar xf /out/ram.tar -C /ram
     rm /ram/launch
     sed -n "/^#define FONTDATAMAX/,/^};/p" drivers/video/console/font_8x16.c >/font.inc
-    arm-linux-gnueabi-gcc -static -Os -Wall -o /ram/init /init.c
+    arm-linux-gnueabi-gcc -static -Os -Wall -I/out/binder-api -include stdint.h -include string.h -o /ram/init /init.c /probe.c /out/binder-api/binder.c
     cp /ram/init /out/ram-init
     echo "nod /dev/console 0600 0 0 c 5 1" >/nodes
     sed -i "s|^CONFIG_INITRAMFS_SOURCE=.*|CONFIG_INITRAMFS_SOURCE=\"/ram /nodes\"|;s/^CONFIG_MMC_BLOCK=y/# CONFIG_MMC_BLOCK is not set/" .config
@@ -41,7 +42,7 @@ else
     grep -qx CONFIG_VMSPLIT_3G=y .config
 fi
 grep -qx CONFIG_ANDROID_BINDER_IPC=y .config
-make -j8 -k LDFLAGS_BUILD_ID= KCFLAGS="-std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
+make -j8 -k LDFLAGS_BUILD_ID= KCFLAGS="-mno-unaligned-access -std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
 arm-linux-gnueabi-objdump -h vmlinux | head -15
 if test "$MODE" = ram; then
     arm-linux-gnueabi-objdump -h vmlinux | grep -Eq "[.]text.head +[0-9a-f]+ +80208000 "

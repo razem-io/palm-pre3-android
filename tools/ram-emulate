@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tools/check-pre3-ram --extract
+grep -qx 'CONFIG_VMSPLIT_2G=y' out/pre3/realview.config
+docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" webos-android:gingerbread \
+ timeout 55 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 \
+ -nographic -no-reboot -nic none -kernel /guest/realview-zImage -initrd /guest/verified.cpio \
+ -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1" >out/pre3/armv7.log 2>&1
+for expected in 'Binder v7 +OK' 'PRE3_IPC_OK pre3.probe' 'Service IPC +OK' 'PRE3_GUEST_OK Dalvik' 'PRE3_ARCH armv7l' 'Dalvik +OK' 'Restarting system'; do
+    grep -aE "$expected" out/pre3/armv7.log
+done
+if grep -aE 'Unhandled fault|Reboot failed|Kernel panic|Internal error:|Unable to handle kernel|BUG:|Segmentation fault' out/pre3/armv7.log; then
+    echo "Kernel or process failure during ARMv7 test" >&2
+    exit 1
+fi

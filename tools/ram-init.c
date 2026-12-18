@@ -15,6 +15,7 @@
 #include <sys/wait.h>
 #include "font.inc"
 
+extern int binder_probe(void);
 static void report(const char *msg, int y, unsigned color) {
     printf("%s\n",msg);
     fflush(stdout);
@@ -92,7 +93,8 @@ int main(void) {
     pid_t manager=fork();
     if(!manager){execl("/system/bin/servicemanager","servicemanager",(char *)NULL);_exit(127);}
     sleep(1);
-    int list=run((char *[]){"/system/bin/service","list",NULL});
+    int list=binder_probe();
+    printf("Binder probe status %d\n",list);
     result("Service IPC",310,manager>0 && !list && waitpid(manager,NULL,WNOHANG)==0);
     int vm=run((char *[]){"/system/bin/dalvikvm","-Xint:portable","-Xmx16m","-classpath","/smoke.jar","Smoke",NULL});
     result("Dalvik",400,vm==0);
