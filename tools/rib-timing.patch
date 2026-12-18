@@ -1,0 +1,49 @@
+--- a/drivers/input/evdev.c
++++ b/drivers/input/evdev.c
+@@ -59,2 +59,10 @@
++/* Only totals, no coordinates or individual timestamps. */
++int rib_panel_held;
++unsigned int rib_held_pans;
++static unsigned int rib_clock_requests;
++module_param(rib_held_pans, uint, 0444);
++module_param(rib_clock_requests, uint, 0444);
++
++
+ static struct evdev *evdev_table[EVDEV_MINORS];
+ static DEFINE_MUTEX(evdev_table_mutex);
+@@ -101,2 +109,5 @@
++	if (type == EV_KEY && code == BTN_TOUCH && handle->dev->name &&
++	    !strcmp(handle->dev->name, "Rib Panel"))
++		ACCESS_ONCE(rib_panel_held) = !!value;
+ 	ktime_get_ts(&ts);
+ 	event.time.tv_sec = ts.tv_sec;
+@@ -321,2 +332,3 @@
+ 	client->evdev = evdev;
++	client->monotonic_time = 1;
+ 	evdev_attach_client(evdev, client);
+@@ -661,2 +673,12 @@
++	/* Android 4.1 requests EVIOCSCLOCKID. Palm's EVIOCSMONO is distinct. */
++	case _IOW('E', 0xa0, int):
++		if (get_user(m, ip))
++			return -EFAULT;
++		if (m != CLOCK_REALTIME && m != CLOCK_MONOTONIC)
++			return -EINVAL;
++		client->monotonic_time = (m == CLOCK_MONOTONIC);
++		if (client->monotonic_time)
++			rib_clock_requests++;
++		return 0;
+ 	case EVIOCSMONO:
+ 		if (copy_from_user(&m, p, sizeof(int)))
+--- a/drivers/video/fbmem.c
++++ b/drivers/video/fbmem.c
+@@ -878,4 +878,10 @@
+ 	if ((err = info->fbops->fb_pan_display(var, info)))
+ 		return err;
++	{
++		extern int rib_panel_held;
++		extern unsigned int rib_held_pans;
++		if (ACCESS_ONCE(rib_panel_held))
++			rib_held_pans++;
++	}
+         info->var.xoffset = var->xoffset;
+         info->var.yoffset = var->yoffset;

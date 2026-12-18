@@ -136,6 +136,18 @@ static void silent_path(void){
     }
     printf("PRE3_PATH result=%d\n",number("/data/rib-path"));
 }
+static void timing_report(void){
+    printf("PRE3_CLOCK requests=%d pans_held=%d\n",
+        number("/sys/module/evdev/parameters/rib_clock_requests"),
+        number("/sys/module/evdev/parameters/rib_held_pans"));
+    FILE *f=fopen("/data/data/local.rib.input/files/timing","r");
+    if(!f)return;
+    unsigned finished,moves,draws,future,lag,keys;
+    if(fscanf(f,"%u%u%u%u%u%u",&finished,&moves,&draws,&future,&lag,&keys)==6)
+        printf("PRE3_TIMING gestures=%u moves=%u draws=%u future=%u max_move_ms=%u max_key_ms=%u\n",
+               finished,moves,draws,future,lag,keys);
+    fclose(f);
+}
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
@@ -215,6 +227,7 @@ static void observe(void){
                     printf("PRE3_RADIO wlan0=%d eth0=%d\n",!access("/sys/class/net/wlan0",F_OK),!access("/sys/class/net/eth0",F_OK));
                     link_report();
                     contact_report();
+                    timing_report();
                     if(radio)radio_diag();
                 }
                 if(c=='R' && !access("/data/pre3-ready",F_OK)){

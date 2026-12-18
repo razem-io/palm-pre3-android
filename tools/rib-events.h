@@ -33,8 +33,10 @@ static void count_contacts(void){
             else if(edge==-1){up++;held=0;}
             else if(held && moved){
                 frames++;
-                if(!drag){drags++;drag=1;}
-                changed=1;
+                /* Publish on first motion and every 32 frames while held.
+                 * Release always publishes the exact totals. */
+                if(!drag){drags++;drag=1;changed=1;}
+                if(!(frames%32))changed=1;
             }
             moved=0;
             if(edge)changed=1;

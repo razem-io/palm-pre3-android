@@ -6,6 +6,10 @@ folder=Path(__file__).resolve().parents[1]/'out/pre3'/sys.argv[1]
 a,_,b=(folder/'serial.log').read_bytes().partition(b'PRE3_PNG\n')
 data=(a+b.partition(b'PRE3_END_PNG\n')[2]).decode(errors='replace')
 if 'KeyLayoutFile: /system/usr/keylayout/rib-keypad.kl' not in data: sys.exit('Missing layout')
+if 'PRE3_PANEL_NATIVE' in data:
+    if 'KeyCharacterMapFile: /system/usr/keychars/rib-keypad.kcm' not in data:
+        sys.exit('Missing German character map')
+    print('Palm native event adapter and German keyboard files registered')
 reports=data.split('PRE3_GAUGE ')[1:]
 if len(reports)<2:sys.exit('Need two reports')
 for i,block in enumerate(reports):

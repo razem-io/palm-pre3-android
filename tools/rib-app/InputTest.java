@@ -11,6 +11,27 @@ public final class InputTest extends Activity {
     private EditText field;
     private TextView status;
     private int keys,drags;
+    private int moves,draws,future,maxLag,maxKeyLag,finished;
+    private final Runnable publish=new Runnable(){
+        public void run(){
+            try {
+                java.io.File file=new java.io.File(getFilesDir(),"timing.tmp");
+                java.io.DataOutputStream out=new java.io.DataOutputStream(new java.io.FileOutputStream(file));
+                try {out.writeBytes(finished+" "+moves+" "+draws+" "+future+" "+maxLag+" "+maxKeyLag);}
+                finally {out.close();}
+                file.renameTo(new java.io.File(getFilesDir(),"timing"));
+            } catch(java.io.IOException ignored){}
+        }
+    };
+    private void deferStats(){
+        status.removeCallbacks(publish);
+        status.postDelayed(publish,350);
+    }
+    private int age(long eventTime){
+        long dt=android.os.SystemClock.uptimeMillis()-eventTime;
+        if(dt< -5)future++;
+        return (int)Math.max(0,Math.min(60000,dt));
+    }
     private int dp(int d){return (int)(d*getResources().getDisplayMetrics().density+.5f);}
     private TextView label(String text,int size){
         TextView t=new TextView(this);
@@ -34,9 +55,18 @@ public final class InputTest extends Activity {
         page.addView(field);
         status=label("",15);update();page.addView(status);
         ScrollView scroll=new ScrollView(this){
-            boolean counted;
+            boolean counted,held;
+            protected void dispatchDraw(android.graphics.Canvas c){
+                super.dispatchDraw(c);
+                if(held)draws++;
+            }
             public boolean dispatchTouchEvent(MotionEvent e){
-                if(e.getAction()==MotionEvent.ACTION_DOWN)counted=false;
+                int a=e.getAction();
+                if(a==MotionEvent.ACTION_DOWN){counted=false;held=true;}
+                if(a==MotionEvent.ACTION_MOVE){moves++;maxLag=Math.max(maxLag,age(e.getEventTime()));}
+                if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL){
+                    held=false;finished++;deferStats();
+                }
                 return super.dispatchTouchEvent(e);
             }
             protected void onScrollChanged(int x,int y,int oldX,int oldY){
@@ -60,7 +90,7 @@ public final class InputTest extends Activity {
     }
     public boolean dispatchKeyEvent(KeyEvent e){
         if(status!=null && e.getAction()==KeyEvent.ACTION_DOWN && e.getRepeatCount()==0 &&
-           e.getDeviceId()==0){keys++;update();}
+           e.getDeviceId()==0){keys++;maxKeyLag=Math.max(maxKeyLag,age(e.getEventTime()));update();deferStats();}
         return super.dispatchKeyEvent(e);
     }
     protected void onPause(){field.setText("");super.onPause();}
