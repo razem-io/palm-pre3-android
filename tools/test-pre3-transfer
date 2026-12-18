@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Exercise the actual receiver over a local pseudo-terminal, without a phone."""
+import os, pty, select, subprocess as sp, tempfile, time, tty
+from pathlib import Path
+from pre3_transfer import request, transfer
+
+root=Path(__file__).resolve().parents[1]
+def source(file):
+    return sp.check_output(['git','-C',root/'sources/pre3-kernel','show','HEAD:'+file],text=True)
+
+def section(s,start,end):
+    return s[s.index(start):s.index(end,s.index(start))]
+
+def test(tmp,stage):
+    out=root/'out/pre3'/stage
+    payload=(out/'payload').read_bytes()
+    # Test the serial branch. Limit writes to an empty temporary tree.
+    manifest=(out/'manifest.h').read_text()
+    if '..' in manifest or any(not l.startswith('    {"/system/') for l in manifest.splitlines()[3:-1]):
+        raise ValueError('Unsafe manifest')
+    (tmp/'manifest.h').write_text(manifest.replace('"/system/', '"system/'))
+    code=(root/'tools/stream-receive.h').read_text().replace('"/payload"','"absent"').replace('"/system/','"system/')
+    (tmp/'test.c').write_text(''.join('#include <'+x+'.h>\n' for x in
+        ('sys/stat','stdio','stdlib','string','fcntl','unistd','errno'))+code+
+        '\nint main(void){setbuf(stdout,NULL); alarm(90); return receive();}\n')
+    sp.run(['cc','-O2','test.c','-o','test'],cwd=tmp,check=True)
+    master,slave=pty.openpty()
+    tty.setraw(slave)
+    os.set_blocking(slave,False)
+    os.set_blocking(master,False)
+    try:
+        proc=sp.Popen(['./test'],cwd=tmp,stdout=slave)
+        try:
+            expected=request(payload)
+            notice=b''
+            while len(notice)<len(expected):
+                if not select.select([master],[],[],5)[0]: raise TimeoutError('No request')
+                notice+=os.read(master,256)
+            if notice!=expected: raise ValueError('Receiver expects different payload')
+            start=time.monotonic()
+            transfer(master,payload)
+            if proc.wait(timeout=10)!=0 or b'PRE3_HASH_OK' not in os.read(master,256):
+                raise ValueError('Receiver failed')
+            print(stage,round(time.monotonic()-start,2),'seconds',flush=True)
+        finally:
+            if proc.poll() is None: proc.kill();proc.wait()
+    finally:
+        os.close(master);os.close(slave)
+
+h=source('include/crypto/sha.h')
+c=source('crypto/sha256_generic.c')
+sha=''.join(l+'\n' for l in h.splitlines() if l.startswith('#define SHA256_'))
+sha+=section(h,'struct sha256_state {','};')+'};\n'
+sha+=section(c,'static inline u32 Ch','static int sha224_init')
+sha+=section(c,'static int sha256_init','static int sha224_final')
+for stage in ('stream','canvas'):
+    with tempfile.TemporaryDirectory() as d:
+        tmp=Path(d)
+        for folder in ('system/bin','system/lib'): (tmp/folder).mkdir(parents=True)
+        (tmp/'sha-kernel.h').write_text(sha)
+        test(tmp,stage)

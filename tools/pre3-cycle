@@ -2,6 +2,7 @@
 """One verified RAM test, never a retry. Only send the fixed payload on a matching request."""
 import hashlib, os, select, subprocess as sp, sys, time, tty
 from pathlib import Path
+from pre3_transfer import request, transfer
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
 if len(sys.argv)!=3 or sys.argv[1] not in ('display','serial','stream','canvas'):
@@ -16,18 +17,7 @@ def mode():
 def ports():
     return set(Path('/dev').glob('cu.usbmodem*'))
 payload=(out/'payload').read_bytes() if stage in ('stream','canvas') else None
-ready=b'PRE3_RECEIVE '+hashlib.sha256(payload).hexdigest().encode()+b'\n' if payload else None
-def transfer(port):
-    deadline=time.monotonic()+70
-    sent=0
-    while sent<len(payload):
-        if time.monotonic()>deadline: raise TimeoutError('Transfer timed out')
-        if select.select([],[port],[],1)[1]:
-            try:
-                sent+=os.write(port,payload[sent:sent+4096])
-                time.sleep(.002)
-            except BlockingIOError: pass
-    print('Payload sent',sent,flush=True)
+ready=request(payload) if payload else None
 before=ports()
 recent=b''
 if mode()!='0830:8052 Pre 3 webOS': sys.exit('Expected webOS')
@@ -68,8 +58,9 @@ with (out/'serial.log').open('wb') as log:
                     recent=(recent+buf)[-8192:]
                     if ready and ready in recent:
                         ready=None
-                        transfer(fd)
-            except OSError:
+                        transfer(fd,payload)
+            except OSError as err:
+                print('Serial disconnected:',type(err).__name__,flush=True)
                 os.close(fd)
                 fd=None
                 time.sleep(.35)
