@@ -69,3 +69,13 @@ mixer=re.findall(r'^PRE3_AUDIO_CHECK invalid_mask=(-?\d+)$',data,re.M)
 if mixer:
     mask=int(mixer[-1])
     print('Speaker settings metadata', 'all matched' if mask==0 else 'unverified, mask '+str(mask))
+clock=re.findall(r'^PRE3_CLOCK requests=(-?\d+) pans_held=(-?\d+)$',data,re.M)
+timing=re.findall(r'^PRE3_TIMING gestures=(\d+) moves=(\d+) draws=(\d+) future=(\d+) max_move_ms=(\d+) max_key_ms=(\d+)$',data,re.M)
+if clock:
+    requests,pans=map(int,clock[-1])
+    print('Monotonic requests',requests,'successful framebuffer pans during contacts',pans)
+    if requests<=0 or pans<0:sys.exit('Clock or pan counters unavailable')
+if timing:
+    gestures,moves,draws,future,move_lag,key_lag=map(int,timing[-1])
+    print('Test app gestures',gestures,'moves',moves,'draws while held',draws,'max delivery delay (ms)',move_lag,key_lag)
+    if future:sys.exit('Input events from the future')
