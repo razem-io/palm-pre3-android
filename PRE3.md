@@ -112,3 +112,19 @@ Nach dem manuellen Eingriff erschien der webOS-Startbildschirm. Der Mac erkannte
 `tools/pre3-kernel --mini` baut ein eigenes `out/pre3/Pre3-Mini.uImage` auf Basis der webOS-Konfiguration. Der MMC-Blocktreiber bleibt deaktiviert. Das einzige reguläre Programm im initramfs ist ein 444 Byte großes ARM-EABI-Programm. Als PID 1 schreibt es eine Meldung auf die Konsole, wartet fünf Sekunden und fordert den regulären Kernel-Neustart an. Kein Android-Nutzersystem, kein Binder, keine Mounts und kein Zugriff des Programms auf den Framebuffer. Die Initialisierung von Gerätetreibern im Kernel läuft weiterhin.
 
 `tools/check-pre3-ram --mini` prüft das Abbild. `tools/mini-emulate` extrahiert sein initramfs und testet es mit dem RealView-Gastkernel aus `tools/guest-build --armv7`. Der erste Build hatte 3.363.460 Bytes und SHA-256 `0bdc2a26b69e2e545c541351f93cd8e97348b07448954c0e27ad18e456ab0228`. PID-1-Meldung und Neustart im Gast waren erfolgreich. Der Test deckt weder den Pre-3-Kernel noch das Qualcomm-Resetverfahren ab. Auf dem Telefon ist ein schwarzes Display während des Tests erwartbar. Die Rückkehr zu webOS allein belegt keinen erfolgreichen PID-1-Start, auch ein Fehler kann zum Neustart führen.
+
+### Mini-Test am Pre 3 am 18.12.2026
+
+Um 17:41:21 wurde das oben geprüfte Mini-Image einmalig über `novacom boot mem://` gestartet. Der Client beendete die Übertragung mit Status 0. Die folgenden Zeiten sind Sekunden nach Ende des Novacom-Befehls, mit etwa 0,7 Sekunden Abtastintervall.
+
+| Zeit | Beobachtung am Mac |
+| --- | --- |
+| 0,1 s | 0830:8051, Bootloader |
+| 4,5 s | 0830:8054, Palm USB |
+| 11,9 s | USB-Gerät abgemeldet |
+| 31,1 s | 0830:8054, Palm USB |
+| 40,7 s | 0830:8052, webOS |
+
+Das HP-Logo erschien ohne Tastendruck. Novacom erreichte wieder mantaray-linux, Nova-WR-Mantaray und 2.6.32.9-palm-rib. Alle 44 App-Manifeste stimmten nach Pfad und MD5 mit apps.tar überein. Protokoll lokal in `out/pre3/mini-boot.log`.
+
+Die Rückkehr ohne manuellen Eingriff ist bestätigt. Der zeitliche Ablauf passt zur Neustartanforderung des Mini-Programms. Es liegt keine direkte Ausgabe von PID 1 vor. Als Kontrollversuch nur die Wartezeit von 5 auf 15 Sekunden erhöhen und das Intervall vom ersten Auftreten von 0830:8054 bis zur Abmeldung mit den hier gemessenen 7,4 Sekunden vergleichen. Das große Image unterscheidet sich zusätzlich durch Binder, Android-Dateien und Startprogramm. Eine feste Größenbegrenzung ist nicht belegt.
