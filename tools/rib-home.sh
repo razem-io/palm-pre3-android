@@ -11,10 +11,15 @@ focus() {
 }
 before=$(focus)
 [ "$before" = 1 ] || exit 1
-/system/bin/sh /system/bin/input keyevent 3
+if [ "$(getprop sys.rib.home)" = 2 ]; then
+    # Center of the Home button on the 480x800 Pre 3.
+    /system/bin/sh /system/bin/input tap 240 764
+else
+    /system/bin/sh /system/bin/input keyevent 3
+fi
 sleep 1
 first=$(focus)
-if [ "$first" = 1 ]; then
+if [ "$first" = 1 ] && [ "$(getprop sys.rib.home)" = 1 ]; then
     /system/bin/sh /system/bin/content insert --uri content://settings/secure --bind name:s:device_provisioned --bind value:i:1
     sleep 1
     /system/bin/sh /system/bin/input keyevent 3

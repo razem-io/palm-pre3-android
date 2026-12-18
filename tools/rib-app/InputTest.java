@@ -22,7 +22,8 @@ public final class InputTest extends Activity {
     }
     private int moves,draws,future,maxLag,maxKeyLag,finished;
     private long pending=-1;
-    private int frames,late,worst;
+    private int frames,late,worst,firstMs,lateAfterFirst,worstAfterFirst,maxDraw;
+    private long drawStart;
     private final Runnable publish=new Runnable(){
         public void run(){
             update();
@@ -33,6 +34,9 @@ public final class InputTest extends Activity {
                 finally {out.close();}
                 file.renameTo(new java.io.File(getFilesDir(),"timing"));
                 if(replay){
+                    out=new java.io.DataOutputStream(openFileOutput("phase",MODE_PRIVATE));
+                    try {out.writeBytes(firstMs+" "+lateAfterFirst+" "+worstAfterFirst+" "+maxDraw);}
+                    finally {out.close();}
                     out=new java.io.DataOutputStream(openFileOutput("score",MODE_PRIVATE));
                     try {out.writeBytes(keys+" "+ups+" "+(EXPECTED.contentEquals(field.getText())?1:0));}
                     finally {out.close();}
@@ -68,9 +72,16 @@ public final class InputTest extends Activity {
         title.setTextColor(0xff7ee8ca);page.addView(title);
         field=new EditText(this){
             protected void onDraw(android.graphics.Canvas canvas){
+                drawStart=android.os.SystemClock.uptimeMillis();
                 super.onDraw(canvas);
                 if(pending>=0){
                     int ms=age(pending);
+                    maxDraw=Math.max(maxDraw,age(drawStart));
+                    if(frames==0)firstMs=ms;
+                    else {
+                        if(ms>50)lateAfterFirst++;
+                        worstAfterFirst=Math.max(worstAfterFirst,ms);
+                    }
                     frames++;
                     if(ms>50)late++;
                     worst=Math.max(worst,ms);

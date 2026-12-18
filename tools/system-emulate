@@ -13,3 +13,7 @@ tools/system-result armv7
 # mixer_open and report this explicitly, even when Launcher is healthy.
 grep -aq '^PRE3_AUDIO_CHECK invalid_mask=-1[[:space:]]*$' "$dest/armv7.log"
 grep -aEq 'mCurrentFocus=Window.*local.rib.input/.*InputTest' "$dest/armv7.log"
+# The window dump may end without a newline. Require the actual foreground
+# transition rather than treating a completed 'input' process as success.
+grep -aEq 'PRE3_HOME before=1 first=[12] final=2[[:space:]]*$' "$dest/armv7.log"
+grep -aEq '^PRE3_HOME_TAP before=1 first=2 final=2[[:space:]]*$' "$dest/armv7.log"

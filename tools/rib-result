@@ -90,5 +90,12 @@ if home:
 replay=re.findall(r'^PRE3_REPLAY steps=(\d+) downs=(\d+) ups=(\d+) match=(\d+)$',data,re.M)
 if replay:
     print('Matrix replay steps, downs, ups, text match',replay[-1])
-    if replay[-1]!=('56','28','28','1'):sys.exit('Incomplete matrix replay')
-elif 'PRE3_REPLAY no_focus' in data:sys.exit('Test activity did not focus')
+    if any(row!=('56','28','28','1') for row in replay):sys.exit('Incomplete matrix replay')
+if 'PRE3_REPLAY no_focus' in data:sys.exit('Test activity did not focus')
+if home and any(h[0]!='1' or h[2]!='2' for h in home):sys.exit('Home routing failed')
+taps=re.findall(r'^PRE3_HOME_TAP before=(\d+) first=(\d+) final=(\d+)$',data,re.M)
+for tap in taps:
+    print('Home button tap (1 input app, 2 launcher)',tap)
+    if tap!=('1','2','2'):sys.exit('Virtual Home button failed')
+for phase in re.findall(r'^PRE3_PHASE first_ms=(\d+) later_over50=(\d+) later_max_ms=(\d+) paint_max_ms=(\d+)$',data,re.M):
+    print('Replay first ms, later >50, later max ms, max field paint ms',phase)

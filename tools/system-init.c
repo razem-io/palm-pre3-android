@@ -156,11 +156,13 @@ static void timing_report(void){
     fclose(f);
 }
 #define TESTDIR "/data/data/local.rib.input/files/"
-static void exercise_input(int real){
+static void exercise_input(int real,int tap){
+    char *mode=tap?"2":"1";
     unlink(TESTDIR "focused");
     unlink(TESTDIR "score");
+    unlink(TESTDIR "phase");
     unlink("/data/rib-home");
-    run((char *[]){"/system/bin/setprop","sys.rib.replay","1",NULL});
+    run((char *[]){"/system/bin/setprop","sys.rib.replay",mode,NULL});
     for(int i=0;i<100 && access(TESTDIR "focused",F_OK);i++)usleep(100000);
     if(access(TESTDIR "focused",F_OK)){puts("PRE3_REPLAY no_focus");return;}
     if(real){
@@ -186,12 +188,19 @@ static void exercise_input(int real){
             fclose(f);
         }
         printf("PRE3_REPLAY steps=%d downs=%u ups=%u match=%u\n",sent,downs,ups,match);
+        unsigned start,late,worst,paint;
+        f=fopen(TESTDIR "phase","r");
+        if(f){
+            if(fscanf(f,"%u%u%u%u",&start,&late,&worst,&paint)==4)
+                printf("PRE3_PHASE first_ms=%u later_over50=%u later_max_ms=%u paint_max_ms=%u\n",start,late,worst,paint);
+            fclose(f);
+        }
         timing_report();
     }else{
         sleep(2);
         run((char *[]){"/system/bin/dumpsys","window","windows",NULL});
     }
-    run((char *[]){"/system/bin/setprop","sys.rib.home","1",NULL});
+    run((char *[]){"/system/bin/setprop","sys.rib.home",mode,NULL});
     for(int i=0;i<150 && access("/data/rib-home",F_OK);i++)usleep(100000);
     FILE *f=fopen("/data/rib-home","r");
     int before=0,first=0,last=0;
@@ -199,7 +208,7 @@ static void exercise_input(int real){
         if(fscanf(f,"%d%d%d",&before,&first,&last)!=3)last=0;
         fclose(f);
     }
-    printf("PRE3_HOME before=%d first=%d final=%d\n",before,first,last);
+    printf("\nPRE3_%s before=%d first=%d final=%d\n",tap?"HOME_TAP":"HOME",before,first,last);
 }
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
@@ -253,7 +262,7 @@ static void observe(void){
         puts("\nPRE3_END_PNG");
     }
     if(!access(A6 "getpercent",R_OK)){
-        exercise_input(1);
+        exercise_input(1,0);
         battery();
         link_report();
         puts("PRE3_CONTROL");
@@ -266,6 +275,7 @@ static void observe(void){
                 char c;
                 if(read(1,&c,1)!=1 || c=='W')break;
                 if(c=='I')run((char *[]){"/system/bin/setprop","sys.rib.input","1",NULL});
+                if(c=='T')exercise_input(1,1);
                 if(c=='P')silent_path();
                 if(c=='M'){mixer_probe();check_audio_controls();}
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
@@ -295,7 +305,8 @@ static void observe(void){
         }
     } else {
         check_audio_controls();
-        exercise_input(0);
+        exercise_input(0,0);
+        exercise_input(0,1);
         sleep(2);
     }
     restart();
