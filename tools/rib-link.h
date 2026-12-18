@@ -36,7 +36,7 @@ static void link_report(void){
     if(pong && send(fd,"STATUS",6,0)==6 && (n=recv(fd,b,sizeof b-1,0))>0){
         b[n]=0;up=strstr(b,"wpa_state=COMPLETED")!=NULL;
     }
-    printf("PRE3_LINK socket=%d pong=%d associated=%d contact=%d\n",ok,pong,up,!access("/data/contact",F_OK));
+    printf("PRE3_LINK socket=%d pong=%d associated=%d contact=%d\n",ok,pong,up,!access("/data/contact-count",F_OK));
     /* Never export scan entries or addresses. */
     int nearby=0,ip=0;
     if(up)ip=strstr(b,"\nip_address=")!=NULL;

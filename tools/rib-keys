@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Build a local Android layout from the Mantaray Doctor's German keyboard."""
+import hashlib,re,struct,tarfile
+from pathlib import Path
+out=Path(__file__).resolve().parents[1]/'out/pre3'
+lib=(out/'stock/usr/lib/libLunaKeymaps.so').read_bytes()
+if hashlib.sha256(lib).hexdigest()!='56b820d2035303ecbfdd55c6c5c0fb347312350eeb0e3c4f7dab6499bae8435d':
+    raise ValueError('Unexpected keyboard data')
+with tarfile.open(out/'api16/files.tar') as t:
+    kl=t.extractfile('usr/keylayout/Generic.kl').read().decode()
+    kcm=t.extractfile('usr/keychars/Generic.kcm').read().decode()
+mapping={}
+for scan in [11,*range(16,26),*range(30,39),*range(44,53)]:
+    key,base,upper,alt,*_=struct.unpack_from('<7I',lib,0x9210+scan*28)
+    assert key==scan
+    name={11:'AT',51:'COMMA',52:'PERIOD'}.get(scan,chr(upper))
+    kl,count=re.subn(rf'^key +{scan} +\w+.*$',f'key {scan} {name}',kl,flags=re.M)
+    assert count==1
+    shifted=chr(alt).upper()
+    alt_upper=ord(shifted) if len(shifted)==1 else alt
+    def char(c):return "'\\u%04x'"%c
+    block=f"""key {name} {{
+    label: {char(upper)}
+    base: {char(base)}
+    shift, capslock: {char(upper)}
+    alt: {char(alt)}
+    shift+alt: {char(alt_upper)}
+}}"""
+    kcm,count=re.subn(rf'^key {name} \{{[^}}]*\}}',lambda m:block,kcm,flags=re.M)
+    assert count==1
+    mapping[name]=chr(alt)
+assert ''.join(mapping[c] for c in ['AT',*'ERTDFGXCV'])=='0123456789'
+assert ''.join(mapping[c] for c in 'AOUSNI')=='äöüß?)'
+assert re.search(r'^key +100 +ALT_RIGHT',kl,re.M)
+(out/'rib-keypad.kl').write_text(kl+'\nkey 246 SYM\n')
+(out/'rib-keypad.kcm').write_text(kcm)

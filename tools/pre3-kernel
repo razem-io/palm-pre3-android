@@ -75,6 +75,12 @@ if test "$MODE" != kernel; then
     tar xf /out/ram.tar -C /ram
     if test "$STAGE" = system; then
         mkdir -p /ram/{system,cache,sbin}
+        # Keep matrix ghost detection and physical debounce. Reduce the
+        # scan interval and remove the extra 50 ms adjacent-key lockout.
+        board=arch/arm/mach-msm/board-rib.c
+        sed -i -E "s/(\.scan_delay_ms += )32,/\1 8,/;s/(\.key_prox_timeout += )50,/\1 0,/" "$board"
+        grep -Eq "scan_delay_ms += +8," "$board"
+        grep -Eq "key_prox_timeout += +0," "$board"
         sed -i "/^static int a6_i2c_probe(/i #include \"/rib-power.h\"
         /A6 driver initialized successfully/i if (!rib_a6 \&\& client->addr == 0x31) { rib_a6 = \&client->dev; schedule_delayed_work(\&rib_poll,HZ); }
         /^static int a6_i2c_remove(/,/a6_remove_dev_files/{ /a6_remove_dev_files/i rib_stop(\&client->dev);

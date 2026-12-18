@@ -2,7 +2,7 @@
  * No Luna, sockets, contact traces, files or firmware update requests. */
 #include <stdio.h>
 #include <stdlib.h>
-#include "rib-motion.h"
+
 #include <unistd.h>
 #include <stdint.h>
 #include <fcntl.h>
@@ -39,6 +39,7 @@ static int emit(unsigned type,unsigned code,int value){
     struct input_event ev={{0,0},type,code,value};
     return write(fd,&ev,sizeof ev)==sizeof ev;
 }
+#include "rib-native.h"
 static int setup(void){
     struct uinput_user_dev u={.name="Rib Panel",.id.bustype=BUS_VIRTUAL,.id.vendor=0x0830,.id.product=3,.id.version=1};
     u.absmax[ABS_X]=479;
@@ -61,45 +62,17 @@ static void panel(void){
     struct sigaction action={.sa_flags=SA_SIGINFO,.sa_sigaction=fault};
     sigaction(SIGSEGV,&action,NULL);sigaction(SIGBUS,&action,NULL);
     int (*events)(void *)=(void*)(base+0x2878);
-    events(ignore);
+    events(native_events);
     int (*init)(void *)=(void*)(base+0x489c);
-    volatile int *count=(void*)(base+0x2d998);
-    int *volatile *xy=(void*)(base+0x2d9a0);
     puts("PRE3_PANEL_LOADED");
     int rc=init(callbacks);
     printf("PRE3_PANEL_INIT %d\n",rc);
-    if(rc || !xy[0] || !xy[1])return;
+    if(rc)return;
     if(setup()){perror("PRE3_UINPUT");return;}
     puts("PRE3_PANEL_READY");
-    int down=0,seen=0,valid=0,missing=0;
-    struct motion m={0};
-    int px=0,py=0,lastx=0,lasty=0;
-    for(;;){
-        usleep(5000);
-        int n=*count;
-        int x=*(volatile int*)xy[0],y=*(volatile int*)xy[1];
-        if(n>0 && n<=10 && *count==n && x>=0 && x<480 && y>=0 && y<800){
-            missing=0;
-            /* The plugin updates its output in another thread. Accept a new
-             * point only after two nearby samples, including on first down.
-             * A consistent drag still passes after one sample of latency. */
-            int stable=valid && abs(x-px)<=64 && abs(y-py)<=64;
-            px=x;py=y;valid=1;
-            if(!down && !stable)continue;
-            if(!down){
-                m=(struct motion){x,y,0,0};
-                emit(EV_KEY,BTN_TOUCH,1);
-            }else if(!moving(&m,x,y,lastx,lasty))continue;
-            lastx=x;lasty=y;
-            emit(EV_ABS,ABS_X,x);emit(EV_ABS,ABS_Y,y);down=1;
-        }else{
-            valid=0;
-            if(!down || ++missing<7)continue;
-            emit(EV_KEY,BTN_TOUCH,0);down=0;
-            if(!seen++){int f=open("/data/contact",O_CREAT|O_EXCL|O_WRONLY,0600);if(f>=0)close(f);}
-        }
-        emit(EV_SYN,SYN_REPORT,0);
-    }
+    ready=1;
+    puts("PRE3_PANEL_NATIVE");
+    for(;;)pause();
 }
 void _start(void){
     setbuf(stdout,NULL);
