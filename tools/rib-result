@@ -48,3 +48,8 @@ if 'PRE3_WLAN_BEGIN' in data:
     else:
         status=re.findall(r'^PRE3_LINK socket=(\d+) pong=(\d+) associated=(\d+)',data,re.M)
         print('wlan0 detected. Last supplicant status (socket, pong, association)',status[-1] if status else 'unknown')
+network=re.findall(r'^PRE3_NETWORK scan_has_entries=([01]) has_ip=([01])$',data,re.M)
+if network:
+    print('Scan entries observed',any(n[0]=='1' for n in network),'IP reported now',network[-1][1]=='1')
+if 'PRE3_MIXER stream=1 speaker=1' in data:
+    print('MSM mixer metadata verified, playback untested in this probe')

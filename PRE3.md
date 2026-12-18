@@ -263,3 +263,7 @@ out/test-rib-motion
 ```
 
 Der Befehl tone ist nach dem Neustartversuch deaktiviert. Stattdessen fragt mixer ausschließlich die ALSA-Metadaten der beiden erwarteten Bedienelemente über einen schreibgeschützt geöffneten Control-Deskriptor ab. PRE3_NETWORK meldet nur, ob Scanergebnisse vorhanden sind und ob der Supplicant nach der Verbindung eine IP-Adresse meldet. Der Test übermittelt keine Netzwerknamen und keine Adressen.
+
+### Bedienung und WLAN-Suche im Lauf input6
+
+Mit `0d61b446464b034f14aa977af41920ee1fffbbb8fbd3e7c55ffb8ed313b86caf` bestätigte der Benutzer den Zugang zum Launcher und die sichtbare WLAN-Liste. Die drei ersten erfassten Kontakte lagen laut Diagnose außerhalb von OK. Der genaue Weg aus der Einführung ist damit offen. 16 Kontakte wurden mit 16 Freigaben ohne SYN_DROPPED erfasst. Der WLAN-Dienst antwortete und PRE3_NETWORK meldete Scanergebnisse. Der erste gespeicherte Stand belegt noch keine Assoziation. Der schreibgeschützte Vergleich der Steuerelemente für Stream und den hinteren Lautsprecher war erfolgreich. Beide Namen und die Anzahl der Stream-Parameter stimmen. Die Wiedergabe ist weiterhin gesperrt.
