@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+docker run --network none --rm -v "$PWD/out/pre3:/out" -v "$PWD/tools:/src:ro" webos-android:pre3 \
+    arm-linux-gnueabi-gcc -static -Os -Wall -o /out/graphics-init /src/graphics-init.c
+cd out/pre3
+javac --release 8 -cp android.jar -d . ../../tools/{CanvasProbe,AndroidSmoke,Smoke}.java
+java -cp dx.jar com.android.dx.command.Main --dex --output=probe.jar Smoke.class AndroidSmoke.class CanvasProbe.class
+docker run --network none --rm -v "$PWD:/guest:ro" webos-android:gingerbread sh -ec '
+mkdir /test
+cd /test
+mkdir -p dev/log data/dalvik-cache data/local/tmp sys proc tmp
+cp -R /guest/api16/system .
+chmod -R u+rwX,go+rX system
+cp /guest/graphics-init init
+cp /guest/probe.jar .
+find . -print0 | cpio --null -o -H newc | gzip -1 >/initrd
+timeout 65 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 -nographic -no-reboot -nic none -kernel /guest/realview-zImage -initrd /initrd -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1 quiet"
+' >graphics.log 2>&1
+python3 - <<'PY'
+from pathlib import Path
+import base64,struct,re
+s=Path('graphics.log').read_bytes().replace(b'\r',b'')
+if b'Canvas exit 0' not in s: raise RuntimeError('See graphics.log')
+data=base64.b64decode(b''.join(re.findall(rb'^FRAME (.+)$',s,re.M)),validate=True)
+if not data.startswith(b'\x89PNG') or struct.unpack_from('>2I',data,16)!=(480,800) or b'PRE3_CANVAS_OK '+str(len(data)).encode() not in s: raise ValueError('Incomplete frame')
+Path('android-canvas.png').write_bytes(data)
+print('Android Canvas 480x800 OK')
+PY

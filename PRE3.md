@@ -92,3 +92,9 @@ Für den genaueren ARMv7-Test nach dem RAM-Build zunächst `tools/guest-build --
 Der erste ARMv7-Lauf zeigte Ausrichtungsfehler im Gastkernel. Beide Kernel-Builds verwenden jetzt -mno-unaligned-access. Nur der RealView-Gast erhält zusätzlich einen Reset-Handler nach dem [Registermodell von QEMU](https://github.com/qemu/qemu/blob/v7.2.0/hw/misc/arm_sysctl.c). Der Pre 3 nutzt den eigenen Qualcomm-Neustartpfad. Seine Funktion und die Bildschirmausgabe bleiben am Gerät zu prüfen.
 
 Das Image out/pre3/Pre3-RAM.uImage ist nicht auf dem Telefon gebootet. Der Bootloader, das Display und die Rückkehr zu webOS bleiben unbestätigt. Keine Installation oder Änderung der Bootpartition. Für den temporären Start muss jemand das Telefon vor Ort bedienen und beobachten können.
+
+### Grafiktest im Emulator
+
+Nach `tools/guest-dex`, `tools/guest-build --armv7`, `tools/pre3-sdk 16` und `tools/pre3-unpack 16` startet `tools/graphics-emulate` einen separaten RealView-Gast ohne Netzwerk oder virtuelle Festplatte. Das größere Testsystem enthält die Android-Schriften und die nativen Grafikbibliotheken. Es verändert das Pre-3-Startimage nicht.
+
+Android 4.1.2 führt über app_process und Dalvik die Klasse CanvasProbe aus. Sie zeichnet in eine Bitmap, prüft zwei Farbwerte und überträgt das PNG über die serielle Konsole. Der Host prüft Prozessstatus, Länge und Auflösung. Der Test erzeugte ein lesbares Bild in `out/pre3/android-canvas.png` mit 480 × 800 Pixeln. Das Protokoll liegt in `out/pre3/graphics.log`. SurfaceFlinger, Displaytreiber, Hintergrundbeleuchtung und Touch-Eingaben sind damit noch nicht getestet.
