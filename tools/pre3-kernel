@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p out/pre3
+test -s out/pre3/config
+docker build -t webos-android:kernel - < Dockerfile
+docker build -t webos-android:pre3 - < Dockerfile.pre3
+git -C sources/pre3-kernel archive HEAD | docker run --rm -i -v "$PWD/out/pre3:/out" webos-android:pre3 bash -ec '
+tar xf -
+sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
+export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
+cp include/linux/compiler-gcc4.h include/linux/compiler-gcc12.h
+sed -i "s/register const typeof(\*(p)) __r2/register typeof(*(p)) __r2/" arch/arm/include/asm/uaccess.h
+sed "s/^# CONFIG_ANDROID is not set/CONFIG_ANDROID=y\nCONFIG_ANDROID_BINDER_IPC=y\nCONFIG_ANDROID_LOGGER=y/" /out/config > .config
+sed -i "s/^# CONFIG_VMSPLIT_3G is not set/CONFIG_VMSPLIT_3G=y/;s/^CONFIG_VMSPLIT_2G=y/# CONFIG_VMSPLIT_2G is not set/" .config
+yes "" | make oldconfig > /out/oldconfig.log
+cp .config /out/android.config
+grep -qx CONFIG_MACH_RIB=y .config
+grep -qx CONFIG_VMSPLIT_3G=y .config
+grep -qx CONFIG_ANDROID_BINDER_IPC=y .config
+make -j8 -k LDFLAGS_BUILD_ID= KCFLAGS="-std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
+arm-linux-gnueabi-objdump -h vmlinux | head -15
+cp arch/arm/boot/zImage /out/
+file /out/zImage'

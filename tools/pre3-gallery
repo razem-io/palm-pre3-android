@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Create a self-contained, private, script-free app catalogue next to apps.tar."""
+import base64, html, json, os, re, sys, tarfile
+from pathlib import Path, PurePosixPath
+os.umask(0o077)
+folder=Path(sys.argv[1])
+cards=[]
+with tarfile.open(folder/'apps.tar') as t:
+    for m in t:
+        if not re.fullmatch(r'media/cryptofs/apps/usr/palm/applications/[^/]+/appinfo\.json',m.name):
+            continue
+        d=json.loads(re.sub(rb',(?=\s*[}\]])',b'',t.extractfile(m).read()),strict=False)
+        appdir=PurePosixPath(m.name).parent
+        icon=appdir/d.get('icon','icon.png')
+        if '..' in icon.parts or not icon.is_relative_to(appdir): continue
+        img=t.extractfile(str(icon)).read()
+        if not img.startswith(b'\x89PNG'): raise ValueError('Expected PNG')
+        title,version,app_id=[html.escape(str(i)) for i in [d.get('title') or d['id'],d.get('version',''),d['id']]]
+        src=base64.b64encode(img).decode()
+        cards.append((title.casefold(),f'<li><img width="58" height="58" alt="" src="data:image/png;base64,{src}"><strong>{title}</strong><small>Version {version}</small><code>{app_id}</code></li>'))
+page="""<!doctype html><html lang="de"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<title>HP Pre 3 · Meine Apps</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:5vw;max-width:1260px;background:#eff3ef;color:#14302c;font:16px/1.45 system-ui,sans-serif}
+header{border-top:4px solid #197663;padding:22px 0 30px}
+b{color:#176351;letter-spacing:.11em;font-size:13px}h1{font-size:clamp(36px,6vw,64px);letter-spacing:-.05em;margin:10px 0}
+p{margin:0;color:#435b57}ul{padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:16px}
+li{list-style:none;padding:22px;background:#fff;border-radius:18px;break-inside:avoid;box-shadow:0 2px 6px #002f2410}
+img{object-fit:contain;display:block;margin-bottom:16px}strong,small,code{display:block;overflow-wrap:anywhere}
+strong{font-size:18px;letter-spacing:-.02em}small{margin:4px 0 10px;color:#176351}code{color:#586c68;font-size:12px}
+</style><header><b>HP PRE 3 &nbsp; / &nbsp; webOS 2.2.4</b>"""
+page+=f'<h1>Meine {len(cards)} Apps</h1><p>Nachinstallierte Apps aus der lokalen Sicherung. Die Originalsymbole stammen vom Telefon.</p></header><ul>'
+(folder/'Apps.html').write_text(page+''.join(card for _,card in sorted(cards))+'</ul></html>',encoding='utf-8')
+print(len(cards),'embedded icons')

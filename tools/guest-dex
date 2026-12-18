@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../out/pre3"
+if [[ ! -f buildtools.zip ]]; then
+    curl -fsSL https://dl.google.com/android/repository/build-tools_r28.0.3-linux.zip -o buildtools.zip
+fi
+echo 'ea6f2f7103cd9da9ff0bdf6e37fbbba548fa4165  buildtools.zip' | shasum -c -
+unzip -p buildtools.zip '*/lib/dx.jar' > dx.jar
+javac --release 8 -d . ../../tools/Smoke.java
+java -cp dx.jar com.android.dx.command.Main --dex --output=smoke.jar Smoke.class

@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+docker build -t webos-android:pre3 - < Dockerfile.pre3
+git -C sources/pre3-kernel archive HEAD | docker run --rm -i -v "$PWD/out/pre3:/out" -v "$PWD/tools/guest-init.c:/init.c:ro" webos-android:pre3 bash -ec '
+tar xf -
+sed -i "s/register const typeof(\*(p)) __r2/register typeof(*(p)) __r2/" arch/arm/include/asm/uaccess.h
+sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
+export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
+cp include/linux/compiler-gcc4.h include/linux/compiler-gcc12.h
+arm-linux-gnueabi-gcc -static -Os -o /out/guest-init /init.c
+sed -E "/(CONFIG_PM=|CONFIG_I2C=|CONFIG_MMC=|ASHMEM|AEABI|TMPFS|STAGING|ANDROID|RD_GZIP|DEVTMPFS)/d" arch/arm/configs/versatile_defconfig >.config
+printf "%s\n" CONFIG_PM=n CONFIG_MMC=n CONFIG_I2C=n CONFIG_A6_SUPPORT=n CONFIG_A6=n CONFIG_ANDROID_PMEM=n CONFIG_SENSORS_MT9T013=n CONFIG_ASHMEM=y CONFIG_AEABI=y CONFIG_TMPFS=y CONFIG_STAGING=y CONFIG_STAGING_EXCLUDE_BUILD=n CONFIG_ANDROID=y CONFIG_ANDROID_BINDER_IPC=y CONFIG_ANDROID_LOGGER=y CONFIG_RD_GZIP=y CONFIG_DEVTMPFS=y >>.config
+yes "" | make oldconfig >/out/guest-config.log
+cp .config /out/guest.config
+make -j10 -k LDFLAGS_BUILD_ID= KCFLAGS="-std=gnu89 -fcommon -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
+arm-linux-gnueabi-objdump -h vmlinux | head -15
+cp arch/arm/boot/zImage /out/guest-zImage'

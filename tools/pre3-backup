@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Read one Pre3 into a new private local directory. Never restore or flash."""
+from pathlib import Path
+import subprocess as sp, os, time, hashlib, shutil, sys
+
+os.umask(0o077)
+root=Path(__file__).resolve().parents[1]
+nv=root/'sources/sdk/novacom/build-novacom/novacom'
+out=root/'backups'/time.strftime('pre3-%Y%m%d-%H%M%S')
+out.mkdir(parents=True,exist_ok=False)
+print(out.name,flush=True)
+os.chdir(out)
+def shell(cmd):
+    return sp.check_output([nv,'run','file:///bin/sh'],input=(cmd+'\n').encode(),timeout=30)
+devices=sp.check_output([nv,'-l']).splitlines()
+if len(devices)!=1 or b'0830:8052' not in sp.check_output([root/'tools/usb']):
+    sys.exit('Expected one Pre3')
+info=shell('grep -E "^(PRODUCT_VERSION_STRING|BUILDNAME)=" /etc/palm-build-info; uname -rm; cat /sys/block/mmcblk0/size')
+if b'Mantaray' not in info or not info.endswith(b'15515648\n'): sys.exit('Unexpected model or disk')
+if shutil.disk_usage('.').free < 12*1024**3: sys.exit('Insufficient space')
+Path('device.txt').write_bytes(info+shell('cat /proc/partitions; for p in /sys/block/mmcblk0/mmcblk0p*; do echo ${p##*/} $(cat $p/start) $(cat $p/size); done; cat /proc/mounts; lvm lvs -o lv_name,lv_size,devices 2>/dev/null || true'))
+failures=[]
+def save(name,cmd,size=None):
+    print(time.strftime('%T'),name,flush=True)
+    tmp=Path(name+'.partial')
+    with tmp.open('xb') as f,open(name+'.log','wb') as err:
+        p=sp.run([nv,'--','run','file:///bin/'+cmd[0],*cmd[1:]],stdout=f,stderr=err)
+    if size is not None:
+        if p.returncode or tmp.stat().st_size!=size: sys.exit('Incomplete '+name)
+    else:
+        if p.returncode or Path(name+'.log').stat().st_size: failures.append(name)
+        if sp.run(['tar','-tf',tmp],stdout=sp.DEVNULL,stderr=sp.DEVNULL).returncode:
+            failures.append(name);return
+    tmp.rename(name)
+    with open(name,'rb') as f,open('SHA256SUMS','a') as sums:
+        print(hashlib.file_digest(f,'sha256').hexdigest(),name,sep='  ',file=sums)
+save('apps.tar',['tar','-cf','-','-C','/','media/cryptofs/apps','media/cryptofs/data','media/internal/.app-storage'])
+save('state.tar',['tar','-cf','-','-C','/','var/db','var/file-cache','var/luna','var/palm','var/preferences','var/usr','var/home','var/lib'])
+save('boot.tar',['tar','-cf','-','-C','/','boot','lib/modules','usr/palm/applications','usr/palm/services'])
+if '--apps-only' not in sys.argv: save('mmcblk0.img',['dd','if=/dev/mmcblk0','bs=262144'],15515648*512)
+if failures: sys.exit('Check tar logs: '+', '.join(failures))
+print('Finished',flush=True)

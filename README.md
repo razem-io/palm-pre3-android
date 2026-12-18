@@ -26,3 +26,7 @@ tools/check-kernel
 Tablet normal starten und per USB-Datenkabel anschließen. Bei einer Auswahl in webOS zunächst „Nur laden“ wählen. USB-Kennung, Modellvariante, vorhandenes Startmenü und Systemversion prüfen. Vor Schreibzugriffen die Daten sichern und den Wiederherstellungsweg für genau dieses Modell prüfen. Erst danach eine passende Test-Ramdisk und das U-Boot-Multi-Image vorbereiten. Für einen vollständigen Android-Build wird zusätzlicher freier Speicher benötigt.
 
 Quellen liegen unter `sources/`, lokale Ergebnisse und Protokolle unter `out/`. Beide Verzeichnisse und `backups/` sind von Git ausgeschlossen.
+
+## HP Pre 3
+
+[Gerätesicherung, Wiederherstellung und Android-Experimente](PRE3.md)

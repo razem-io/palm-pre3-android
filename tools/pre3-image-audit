@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Read-only rehearsal on a local Pre3 WR image. Never mount or write a device."""
+import hashlib, os, re, struct, subprocess as sp, sys, tarfile
+from pathlib import Path
+os.umask(0o077)
+disk=Path(sys.argv[1]).resolve()
+files=Path(sys.argv[2]).resolve()
+def require(ok, msg):
+    if not ok: raise ValueError(msg)
+require(disk.is_file() and disk.name=='mmcblk0.img','Expected finished image')
+require(disk.stat().st_size==15515648*512,'Size mismatch')
+with disk.open('rb') as f:
+    digest=hashlib.file_digest(f,'sha256').hexdigest()
+    require(digest+'  '+disk.name in (disk.parent/'SHA256SUMS').read_text().splitlines(),'Digest mismatch')
+    f.seek(510)
+    require(f.read(2)==b'\x55\xaa','Missing MBR')
+    pv=1133184*512
+    f.seek(pv+512)
+    require(f.read(8)==b'LABELONE','Missing LVM')
+    f.seek(pv+4096+40)
+    offset,size=struct.unpack('<QQ',f.read(16))
+    require(size<1024*1024 and offset<8*1024*1024,'Invalid metadata bounds')
+    f.seek(pv+4096+offset)
+    meta=f.read(size)
+    for name,value in [('pe_start',16512),('extent_size',16384)]:
+        require(int(re.search(name.encode()+rb'\s*=\s*(\d+)',meta)[1])==value,name)
+    require([int(i) for i in re.findall(rb'"pv0",\s*(\d+)',meta)]==[0,71,79,81,84,102,119,811],'Unknown LVM layout')
+    base=pv+16512*512
+    for pos in [953472*512,base,base+71*8388608]:
+        f.seek(pos+1080)
+        require(f.read(2)==b'\x53\xef','Ext filesystem')
+    f.seek(base+119*8388608+510)
+    require(f.read(2)==b'\x55\xaa','Media boot sector')
+    print('SHA256, size, MBR, LVM, boot, root, var and media signatures OK')
+def extract(start,length,path):
+    # debugfs is read-only. Expose only selected ranges to the disposable container.
+    with disk.open('rb') as f:
+        f.seek(start)
+        with sp.Popen(['docker','run','--rm','--network','none','-i','webos-android:gingerbread',
+                       'sh','-ec','cat >/slice; debugfs -R "cat $1" /slice','audit',path],
+                       stdin=sp.PIPE,stdout=sp.PIPE) as p:
+            left=length
+            while left:
+                chunk=f.read(min(1024**2,left))
+                require(chunk,'Unexpected EOF')
+                p.stdin.write(chunk)
+                left-=len(chunk)
+            data,_=p.communicate()
+            require(p.returncode==0 and data,'Extraction failed')
+            return data
+with tarfile.open(files/'boot.tar') as t:
+    for name in ['uImage-2.6.32.9-palm-rib','update-uimage']:
+        require(extract(953472*512,64000*512,'/'+name)==t.extractfile('boot/'+name).read(),'Boot mismatch')
+require(b'Nova-WR-Mantaray' in extract(base,71*8388608,'/etc/palm-build-info'),'Wrong root volume')
+print('Both boot files recovered byte-for-byte, webOS root readable')

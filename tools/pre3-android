@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Read the Google API 10 emulator YAFFS image locally, never deploy its kernel."""
+import hashlib, io, struct, tarfile, urllib.request, zipfile
+from pathlib import Path, PurePosixPath
+out=Path(__file__).resolve().parents[1]/'out/pre3'
+out.mkdir(parents=True,exist_ok=True)
+sdk=out/'gingerbread.zip'
+if not sdk.exists():
+    urllib.request.urlretrieve('https://dl.google.com/android/repository/android-2.3.3_r02.zip',sdk)
+with sdk.open('rb') as f:
+    if hashlib.file_digest(f,'sha1').hexdigest()!='887e37783ec32f541ea33c2c649dda648e8e6fb3':
+        raise ValueError('SDK checksum differs from repository-12.xml')
+nodes={1:PurePosixPath('system')}
+files={}
+with zipfile.ZipFile(sdk) as z, z.open('android-2.3.3_r02-linux/images/system.img') as image:
+    while page:=image.read(2112):
+        seq,obj,chunk,n=struct.unpack_from('<4I',page,2048)
+        if chunk:
+            data=files[obj][2]
+            if len(data)!=(chunk-1)*2048 or n>2048: raise ValueError('YAFFS chunk')
+            data.extend(page[:n])
+        else:
+            kind,parent=struct.unpack_from('<2I',page)
+            if obj==1: continue
+            name=page[10:266].split(b'\0')[0].decode()
+            if '/' in name or name in ('','.','..'): raise ValueError('YAFFS path')
+            nodes[obj]=nodes[parent]/name
+            if kind==1:
+                mode=struct.unpack_from('<I',page,268)[0]
+                size=struct.unpack_from('<I',page,292)[0]
+                files[obj]=(mode,size,bytearray())
+with tarfile.open(out/'system.tar','w') as archive:
+    for obj,(mode,size,data) in files.items():
+        name=str(nodes[obj])
+        if size!=len(data): raise ValueError((name,size,len(data)))
+        if name=='system/build.prop':
+            print(*[s for s in data.decode().splitlines() if s.startswith(('ro.build.version.release=','ro.product.cpu.abi='))])
+        item=tarfile.TarInfo(name)
+        item.mode=mode&0o755
+        item.size=size
+        archive.addfile(item,io.BytesIO(data))
+print(len(files),'regular files')

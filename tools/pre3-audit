@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Verify local backups, exercise file recovery in isolation, produce private app list."""
+import re, csv, hashlib, json, os, struct, sys, tarfile, tempfile, zlib
+from pathlib import Path
+os.umask(0o077)
+os.chdir(sys.argv[1])
+def check(ok, message):
+    if not ok: raise ValueError(message)
+def verify_uimage(data):
+    magic, crc, _, size, _, _, payload_crc = struct.unpack_from('>7I',data)
+    check(magic == 0x27051956 and size == len(data)-64,'uImage size')
+    check(zlib.crc32(data[:4]+bytes(4)+data[8:64]) == crc,'uImage header')
+    check(zlib.crc32(data[64:]) == payload_crc,'uImage data')
+def safe(text):
+    text=str(text).strip()
+    return "'"+text if text.startswith(('=','+','-','@')) else text
+sums={line.split()[1]:line.split()[0] for line in Path('SHA256SUMS').read_text().splitlines()}
+for name in ['apps.tar','state.tar','boot.tar']:
+    with open(name,'rb') as f:
+        check(hashlib.file_digest(f,'sha256').hexdigest()==sums[name],name)
+    check(not Path(name+'.log').stat().st_size,name+' log not empty')
+with tarfile.open('boot.tar') as boot:
+    for name in ['boot/uImage-2.6.32.9-palm-rib','boot/update-uimage']:
+        verify_uimage(boot.extractfile(name).read())
+    print('Both original boot images passed U-Boot CRC checks')
+with tarfile.open('state.tar') as state:
+    for sub in ['var/db','var/luna','var/preferences','var/file-cache']:
+        check(any(m.isfile() and m.name.startswith(sub+'/') for m in state),sub)
+    print('State archive:',len(state.getmembers()),'entries')
+prefix='media/cryptofs/apps/usr/palm/applications/'
+rows=[]
+with tarfile.open('apps.tar') as apps, tempfile.TemporaryDirectory(dir='.') as tmp:
+    files=0
+    for m in apps:
+        if m.isdir(): continue
+        check(m.isfile() and not m.name.startswith('/') and '..' not in Path(m.name).parts,'Unsafe entry')
+        data=apps.extractfile(m).read()
+        # Test each file on the host without risking case-insensitive collisions.
+        target=Path(tmp)/str(files)
+        target.write_bytes(data)
+        check(target.read_bytes()==data and len(data)==m.size,'Readback failed')
+        files+=1
+        if m.name.startswith(prefix) and m.name[len(prefix):].count('/')==1 and m.name.endswith('/appinfo.json'):
+            try: info=json.loads(data.decode('utf-8-sig'),strict=False)
+            except ValueError:
+                # A legacy manifest contains a trailing comma. Keep the original unchanged.
+                info=json.loads(re.sub(r',(?=\s*[}\]])','',data.decode('utf-8-sig')),strict=False)
+            rows.append([safe(info.get(k,'')) for k in ('title','version','id')]+[safe(m.name.split('/')[-2])])
+    print('Readback:',files,'files.',len(rows),'app manifests,',sum(bool(row[2]) for row in rows),'parsed IDs')
+    check(rows,'No app manifests')
+with open('Apps.csv','w',encoding='utf-8-sig',newline='') as f:
+    w=csv.writer(f,delimiter=';')
+    w.writerow(['Name','Version','App-ID','Verzeichnis'])
+    w.writerows(sorted(rows))

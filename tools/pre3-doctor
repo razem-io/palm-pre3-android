@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+mkdir -p backups/recovery
+cd backups/recovery
+file=webosdoctorp224mantawr.jar
+if [[ ! -e $file ]]; then
+  curl -fsSL --continue-at - --speed-time 90 --speed-limit 1024 "https://archive.org/download/webOSDoctors/$file" -o "$file.partial"
+  echo "e510e6958e9e270adc814d133e7eeee371b7f980  $file.partial" | shasum -c -
+  mv "$file.partial" "$file"
+fi
+echo "e510e6958e9e270adc814d133e7eeee371b7f980  $file" | shasum -c -
+unzip -tq "$file"
+shasum -a 256 "$file" > SHA256SUMS

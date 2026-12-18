@@ -16,11 +16,11 @@ while read -r name url commit; do
     else
       git -C "$dir" fetch --depth=1 origin "$commit"
     fi
-    if [[ $name == kernel ]]; then
+    if [[ $name == kernel || $name == pre3-kernel ]]; then
       git -C "$dir" sparse-checkout set arch/arm/configs
     fi
     git -C "$dir" checkout -q --detach "$commit"
   fi
   [[ $(git -C "$dir" rev-parse HEAD) == "$commit" ]] || { echo "Abweichender Stand in $dir" >&2; exit 1; }
   echo "$name OK"
-done < sources.lock
+done < "${1:-sources.lock}"

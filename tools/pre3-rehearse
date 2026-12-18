@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Offline round trip of HP's original multi-image, without device access."""
+import struct, tarfile, sys, zlib, hashlib
+from pathlib import Path
+fmt='>7I4B32s'
+def block(name,kind,data,addr=0):
+    args=[0x27051956,0,0,len(data),addr,addr,zlib.crc32(data),5,2,kind,0,name]
+    args[1]=zlib.crc32(struct.pack(fmt,*args))
+    return struct.pack(fmt,*args)+data
+with tarfile.open(Path(sys.argv[1])/'boot.tar') as t:
+    orig=t.extractfile('boot/update-uimage').read()
+    kernel=t.extractfile('boot/uImage-2.6.32.9-palm-rib').read()
+k,r,end=struct.unpack_from('>3I',orig,64)
+if k!=len(kernel) or end or len(orig)!=76+((k+3)&~3)+r:
+    raise ValueError('Unrecognized update-uimage')
+ramdisk=orig[-r+64:]
+fs=zlib.decompress(ramdisk,31)
+if fs[1080:1082]!=b'\x53\xef': raise ValueError('Unexpected filesystem')
+kimg=block(b'Linux-2.6.32.9-palm-rib',2,kernel[64:],0x208000)
+rimg=block(b'update-fs',3,ramdisk)
+payload=struct.pack('>3I',len(kimg),len(rimg),0)+kimg+bytes(-len(kimg)%4)+rimg
+rebuilt=block(b'update-uimage',4,payload)
+if rebuilt!=orig: raise ValueError('Mismatch after rebuilding multi-image')
+print('Byte-identical update-uimage:',len(rebuilt),'bytes, SHA-256',hashlib.sha256(rebuilt).hexdigest())
+print('Recovery filesystem:',len(fs),'bytes')
