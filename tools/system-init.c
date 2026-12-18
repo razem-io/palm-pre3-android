@@ -114,6 +114,11 @@ static void mixer_probe(void){
     printf("PRE3_MIXER stream=%d speaker=%d\n",a,b);
     close(fd);
 }
+static void check_audio_controls(void){
+    run((char *[]){"/system/bin/setprop","sys.rib.check","1",NULL});
+    for(int i=0;i<60 && access("/data/rib-check",R_OK);i++)usleep(100000);
+    printf("PRE3_AUDIO_CHECK invalid_mask=%d\n",number("/data/rib-check"));
+}
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
@@ -177,7 +182,7 @@ static void observe(void){
             if(n>0){
                 char c;
                 if(read(1,&c,1)!=1 || c=='W')break;
-                if(c=='M')mixer_probe();
+                if(c=='M'){mixer_probe();check_audio_controls();}
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
                     radio=1;
                     if(!fork())wireless();
@@ -202,7 +207,7 @@ static void observe(void){
                 }
             }
         }
-    } else sleep(15);
+    } else {check_audio_controls();sleep(15);}
     restart();
 }
 int main(void){

@@ -5,7 +5,19 @@ import android.util.Log;
 
 /** One quiet fade-in/fade-out test through Android's mixer. No recording. */
 public class RibTone {
+    private static native int check();
     public static void main(String[] args) throws Exception {
+        if (args.length==1 && "check".equals(args[0])) {
+            System.load("/system/lib/hw/audio.primary.default.so");
+            int result=check();
+            java.io.DataOutputStream out=new java.io.DataOutputStream(
+                     new java.io.FileOutputStream("/data/rib-check.tmp"));
+            try {
+                out.writeBytes(Integer.toString(result));
+            } finally {out.close();}
+            new java.io.File("/data/rib-check.tmp").renameTo(new java.io.File("/data/rib-check"));
+            return;
+        }
         int rate = 48000;
         int n = 24000;
         short[] pcm = new short[n*2];

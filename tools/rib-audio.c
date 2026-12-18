@@ -21,19 +21,46 @@ static int control(struct mixer *m,const char *name,int a,int b){
     }
     return 0;
 }
+static const struct setting {const char *name; int a,b;} playback[]={
+    {"Speaker Switch",0,0},
+    {"Speaker Boost Volume",0,0},
+    {"Speaker Volume",40,40},
+    {"Speaker Mixer Volume",3,3},
+    {"DAC1L Mixer AIF1.1 Switch",1,0},
+    {"DAC1R Mixer AIF1.1 Switch",1,0},
+    {"SPKL DAC1 Switch",1,0},
+    {"SPKR DAC1 Switch",1,0},
+    {"SPKL Boost SPKL Switch",1,0},
+    {"SPKL Boost SPKR Switch",1,0},
+    {"DAC1 Switch",1,1},
+    {"Speaker Switch",1,0},
+};
+#define N_SETTINGS (sizeof playback/sizeof playback[0])
 static int route(struct mixer *m){
-    return control(m,"Speaker Switch",0,0) ||
-        control(m,"Speaker Boost Volume",0,0) ||
-        control(m,"Speaker Volume",40,40) ||
-        control(m,"Speaker Mixer Volume",3,3) ||
-        control(m,"DAC1L Mixer AIF1.1 Switch",1,0) ||
-        control(m,"DAC1R Mixer AIF1.1 Switch",1,0) ||
-        control(m,"SPKL DAC1 Switch",1,0) ||
-        control(m,"SPKR DAC1 Switch",1,0) ||
-        control(m,"SPKL Boost SPKL Switch",1,0) ||
-        control(m,"SPKL Boost SPKR Switch",1,0) ||
-        control(m,"DAC1 Switch",1,1) ||
-        control(m,"Speaker Switch",1,0);
+    for(unsigned i=0;i<N_SETTINGS;i++){
+        const struct setting *s=&playback[i];
+        if(control(m,s->name,s->a,s->b))return -1;
+    }
+    return 0;
+}
+/* JNI static int check(). No PCM open or mixer write. */
+int Java_RibTone_check(void *env,void *cls){
+    struct mixer *m=mixer_open(0);
+    if(!m)return -1;
+    int mask=0;
+    for(unsigned i=0;i<N_SETTINGS;i++){
+        const struct setting *s=&playback[i];
+        struct mixer_ctl *c=mixer_get_ctl_by_name(m,s->name);
+        if(!c || !mixer_ctl_get_num_values(c)){mask|=1<<i;continue;}
+        if(mixer_ctl_get_type(c)==MIXER_CTL_TYPE_INT){
+            int min=mixer_ctl_get_range_min(c),max=mixer_ctl_get_range_max(c);
+            if(s->a<min || s->a>max || (mixer_ctl_get_num_values(c)>1 &&
+               (s->b<min || s->b>max)))mask|=1<<i;
+        }else if(mixer_ctl_get_type(c)!=MIXER_CTL_TYPE_BOOL || s->a>1 || s->b>1)
+            mask|=1<<i;
+    }
+    mixer_close(m);
+    return mask;
 }
 /* The Palm MSM mixer consumes all three integers in ONE write. */
 static int stream_route(int enable){

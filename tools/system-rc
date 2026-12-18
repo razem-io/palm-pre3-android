@@ -46,10 +46,10 @@ service iprenew_wlan0 /system/bin/dhcpcd -n
     disabled
     oneshot
 
-on property:sys.rib.tone=1
-    start ribtone
+on property:sys.rib.check=1
+    start ribcheck
 
-service ribtone /system/bin/app_process /system/bin RibTone
+service ribcheck /system/bin/app_process /system/bin RibTone check
     user system
     group audio
     setenv CLASSPATH /system/rib/tone.jar

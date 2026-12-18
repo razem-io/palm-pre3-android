@@ -267,3 +267,9 @@ Der Befehl tone ist nach dem Neustartversuch deaktiviert. Stattdessen fragt mixe
 ### Bedienung und WLAN-Suche im Lauf input6
 
 Mit `0d61b446464b034f14aa977af41920ee1fffbbb8fbd3e7c55ffb8ed313b86caf` bestätigte der Benutzer den Zugang zum Launcher und die sichtbare WLAN-Liste. Die drei ersten erfassten Kontakte lagen laut Diagnose außerhalb von OK. Der genaue Weg aus der Einführung ist damit offen. 16 Kontakte wurden mit 16 Freigaben ohne SYN_DROPPED erfasst. Der WLAN-Dienst antwortete und PRE3_NETWORK meldete Scanergebnisse. Der erste gespeicherte Stand belegt noch keine Assoziation. Der schreibgeschützte Vergleich der Steuerelemente für Stream und den hinteren Lautsprecher war erfolgreich. Beide Namen und die Anzahl der Stream-Parameter stimmen. Die Wiedergabe ist weiterhin gesperrt.
+
+Der gespeicherte Zwischenstand input6 enthält 24 Bestätigungen vom Gerät und 59 vollständige Kontaktpaare ohne gemeldeten Synchronisationsverlust. WLAN-Suche und Supplicant blieben aktiv. Keine Netzverbindung zu diesem Zeitpunkt.
+
+### Audioregler prüfen
+
+Im Folgebuild mix2 löst mixer außerdem einen Android-Dienst unter der System-ID mit Audiogruppe aus. Die JNI-Funktion vergleicht die zwölf Einstellungen in playback mit den angebotenen tinyalsa-Reglern, einschließlich der Wertebereiche. Sie führt keine Schreibzugriffe am Mixer aus und öffnet keinen PCM-Stream. PRE3_AUDIO_CHECK invalid_mask=0 bedeutet passende Regler. Positive Werte sind eine Bitmaske entsprechend dem Index in playback. Der Wert -1 steht für einen fehlenden Mixer und -9999 für eine fehlende Dienstantwort. Der direkte Dalvik-Aufruf in mix1 scheiterte im Emulator mit Signal 11. Der separate Dienst in mix2 lieferte im Emulator den erwarteten Wert -1. tools/system-emulate prüft diese Meldung zusätzlich zum Launcher. Diese Prüfung belegt keine Wiedergabe.

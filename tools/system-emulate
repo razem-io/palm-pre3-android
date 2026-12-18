@@ -9,3 +9,6 @@ docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" webos-android:ginger
  -nographic -no-reboot -nic none -kernel /guest/system-zImage -initrd /guest/system/emulated.cpio \
  -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1 androidboot.hardware=pre3" >"$dest/armv7.log" 2>&1
 tools/system-result armv7
+# The emulated board has no MSM mixer. Require the JNI probe to reach
+# mixer_open and report this explicitly, even when Launcher is healthy.
+grep -aq '^PRE3_AUDIO_CHECK invalid_mask=-1[[:space:]]*$' "$dest/armv7.log"
