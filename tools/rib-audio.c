@@ -90,6 +90,44 @@ static int standby(struct audio_stream *s){
     if(o->mix){mixer_close(o->mix);o->mix=NULL;}
     return 0;
 }
+/* Report only a fixed one-byte stage to the RAM observer. Do not start
+ * a stream or unmute the speaker. Leave time to transmit each stage. */
+static int stage(char c){
+    int fd=open("/data/rib-stage",O_WRONLY|O_CREAT,0600);
+    if(fd<0)return -1;
+    int ok=write(fd,&c,1)==1;
+    close(fd);
+    usleep(180000);
+    return ok?0:-1;
+}
+int Java_RibTone_path(void *env,void *cls){
+    if(Java_RibTone_check(env,cls)!=0)return -1;
+    struct mixer *m=mixer_open(0);
+    if(!m)return -2;
+    int rc=-3;
+    if(stage('1') || control(m,"Speaker Switch",0,0))goto done;
+    rc=-4;
+    if(stage('2') || control(m,"media_back_speaker_rx",1,0))goto done;
+    rc=-5;
+    if(!stage('3') && stream_route(1)>=0){
+        rc=-6;
+        if(!stage('4')){
+            struct pcm_config cfg={.rate=48000,.channels=2,.format=PCM_FORMAT_S16_LE,
+                .period_size=2400,.period_count=2,.start_threshold=2400};
+            struct pcm *pcm=pcm_open(0,0,PCM_OUT,&cfg);
+            if(pcm && pcm_is_ready(pcm))rc=0;
+            stage('5');
+            if(pcm)pcm_close(pcm);
+        }
+        stage('6');
+        if(stream_route(0)<0)rc=-7;
+    }
+    stage('7');
+    if(control(m,"media_back_speaker_rx",0,0))rc=-8;
+done:
+    mixer_close(m);
+    return rc;
+}
 static ssize_t play(struct audio_stream_out *s,const void *data,size_t bytes){
     struct out *o=(void*)s;
     if(access("/data/rib-audio",F_OK)){usleep(bytes*1000/192);return -EAGAIN;}

@@ -53,6 +53,16 @@ service ribinput /system/bin/sh /system/bin/am start -n local.rib.input/.InputTe
     disabled
     oneshot
 
+on property:sys.rib.path=1
+    start ribpath
+
+service ribpath /system/bin/app_process /system/bin RibTone path
+    user system
+    group audio
+    setenv CLASSPATH /system/rib/tone.jar
+    disabled
+    oneshot
+
 on property:sys.rib.check=1
     start ribcheck
 

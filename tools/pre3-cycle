@@ -54,6 +54,7 @@ with (out/'serial.log').open('wb') as log:
                 elif line.strip()=='recover': op=b'R'
                 elif line.strip()=='wifi': op=b'F'
                 elif line.strip()=='input': op=b'I'
+                elif line.strip()=='path': op=b'P'
                 elif line.strip()=='mixer': op=b'M'
             if op or time.monotonic()>=pulse:
                 try:
@@ -96,7 +97,7 @@ with (out/'serial.log').open('wb') as log:
                         if '--stay' in flags:
                             sp.run(['tools/system-result','serial'],check=True)
                             keep=True
-                            print('Monitoring Android. Use input, wifi, mixer, recover or webos.',flush=True)
+                            print('Monitoring Android. Use input, wifi, mixer, path, recover or webos.',flush=True)
                         elif '--recover' in flags:
                             sp.run(['tools/system-result','serial'],check=True)
                             if os.write(fd,b'R')!=1: raise OSError()

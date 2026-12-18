@@ -103,9 +103,9 @@ static void wireless(void){
 #include <sound/asound.h>
 /* Never activate the DSP from the diagnostic process. Validate the
  * control IDs against the running RAM kernel before enabling any route. */
-static void mixer_probe(void){
+static int mixer_probe(void){
     int fd=open("/dev/snd/controlC0",O_RDONLY);
-    if(fd<0){perror("PRE3_MIXER");return;}
+    if(fd<0){perror("PRE3_MIXER");return 0;}
     struct snd_ctl_elem_info stream={.id.numid=2},speaker={.id.numid=32};
     int a=!ioctl(fd,SNDRV_CTL_IOCTL_ELEM_INFO,&stream) &&
           !strcmp((char*)stream.id.name,"Stream") && stream.count==3;
@@ -113,11 +113,28 @@ static void mixer_probe(void){
           !strcmp((char*)speaker.id.name,"media_back_speaker_rx");
     printf("PRE3_MIXER stream=%d speaker=%d\n",a,b);
     close(fd);
+    return a && b;
 }
 static void check_audio_controls(void){
     run((char *[]){"/system/bin/setprop","sys.rib.check","1",NULL});
     for(int i=0;i<60 && access("/data/rib-check",R_OK);i++)usleep(100000);
     printf("PRE3_AUDIO_CHECK invalid_mask=%d\n",number("/data/rib-check"));
+}
+static void silent_path(void){
+    if(!mixer_probe() || number("/data/rib-check")!=0){
+        puts("PRE3_PATH no verified controls");return;
+    }
+    run((char *[]){"/system/bin/setprop","sys.rib.path","1",NULL});
+    int last=0;
+    for(int i=0;i<400 && access("/data/rib-path",R_OK);i++){
+        int stage=number("/data/rib-stage");
+        if(stage>=1 && stage<=7 && stage!=last){
+            printf("PRE3_PATH stage=%d\n",stage);
+            last=stage;
+        }
+        usleep(25000);
+    }
+    printf("PRE3_PATH result=%d\n",number("/data/rib-path"));
 }
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
@@ -183,6 +200,7 @@ static void observe(void){
                 char c;
                 if(read(1,&c,1)!=1 || c=='W')break;
                 if(c=='I')run((char *[]){"/system/bin/setprop","sys.rib.input","1",NULL});
+                if(c=='P')silent_path();
                 if(c=='M'){mixer_probe();check_audio_controls();}
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
                     radio=1;
