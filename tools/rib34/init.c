@@ -1,5 +1,6 @@
 /* First program of the 3.4 test image: report over USB, then restart.
- * There is no storage driver in this kernel, so nothing can be written. */
+ * The kernel sends no writing command to the internal storage (mmc-lock.h). */
+#define _GNU_SOURCE
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
@@ -47,6 +48,7 @@ static void file(int fd,const char *path){
     while((n=read(f,b,sizeof(b)))>0)if(out(fd,b,n))break;
     close(f);
 }
+#include "storage-check.h"
 static void report(int fd){
     static char log[1<<18];
     struct utsname u;
@@ -58,6 +60,7 @@ static void report(int fd){
     file(fd,"/proc/iomem");
     file(fd,"/proc/meminfo");
     file(fd,"/proc/interrupts");
+    storage(fd);
     line(fd,"== kernel log\n");
     int n=klogctl(3,log,sizeof(log));
     if(n>0)out(fd,log,n);

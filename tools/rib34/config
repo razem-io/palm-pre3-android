@@ -16,8 +16,18 @@ LOG_BUF_SHIFT=18
 PRINTK_TIME=y
 BLK_DEV_INITRD=y
 INITRAMFS_SOURCE="/ram.list"
-# No storage driver at all: this image must not be able to write.
-MMC=n
+# Internal storage, read only through mmc-lock.h. No other storage.
+MMC=y
+MMC_BLOCK=y
+MMC_BLOCK_DEFERRED_RESUME=n
+MMC_UNSAFE_RESUME=n
+MMC_TEST=n
+MMC_MSM=y
+MMC_MSM_SDC1_SUPPORT=n
+MMC_MSM_SDC2_SUPPORT=y
+MMC_MSM_SDC2_8_BIT_SUPPORT=y
+MMC_MSM_SDC3_SUPPORT=n
+MMC_MSM_SDC4_SUPPORT=n
 MTD=n
 SCSI=n
 BLK_DEV_SD=n
@@ -73,3 +83,6 @@ USB_HOST_EXTRA_NOTIFICATION=n
 DEBUG_LL=n
 EARLY_PRINTK=n
 MODULES=n
+# rib-try34 unpacks the kernel to check the storage lock.
+KERNEL_LZO=n
+KERNEL_GZIP=y

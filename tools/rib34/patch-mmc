@@ -1,0 +1,34 @@
+#!/bin/bash
+# Inside the 3.4 tree: no writing command may reach the internal storage.
+set -euo pipefail
+f=drivers/mmc/host/msm_sdcc.c
+cmp -s /rib34/mmc-lock.h drivers/mmc/host/rib-mmc-lock.h || cp /rib34/mmc-lock.h drivers/mmc/host/rib-mmc-lock.h
+if ! grep -q rib_mmc_allowed $f; then
+perl -0pi -e '
+$a = s/static void\nmsmsdcc_request\(struct mmc_host \*mmc, struct mmc_request \*mrq\)\n\{\n\tstruct msmsdcc_host \*host = mmc_priv\(mmc\);\n\tunsigned long\t\tflags;\n\tint retries = 5;\n/#include "rib-mmc-lock.h"
+
+$&
+	if (host->pdev_id == 2 &&
+	    (!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg) ||
+	     (mrq->data && (mrq->data->flags & MMC_DATA_WRITE) &&
+	      mrq->cmd->opcode != MMC_BUS_TEST_W))) {
+		printk(KERN_ERR "rib: refused storage command %u %08x\\n",
+		       mrq->cmd->opcode, mrq->cmd->arg);
+		mrq->cmd->error = -EROFS;
+		if (mrq->data) {
+			mrq->data->error = -EROFS;
+			mrq->data->bytes_xfered = 0;
+		}
+		mmc_request_done(mmc, mrq);
+		return;
+	}
+/;
+die "mmc lock" unless $a == 1;
+' $f
+perl -0pi -e '
+$a = s/(static inline int mmc_blk_readonly\(struct mmc_card \*card\)\n\{\n\treturn )/${1}1 || /;
+die "read only disk" unless $a == 1;
+' drivers/mmc/card/block.c
+fi
+grep -q '!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg)' $f
+grep -q 'return 1 || mmc_card_readonly' drivers/mmc/card/block.c

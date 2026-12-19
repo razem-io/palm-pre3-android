@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Start the 3.4 test image once from RAM and save its report. Never flashes.
 
-The phone must already be in bootie. The image has no storage driver and
-restarts by itself; the installed system then comes up as usual."""
+The phone must already be in bootie. The kernel refuses every writing command
+to the internal storage (rib34/mmc-lock.h). It restarts by itself; the installed
+system then comes up as usual."""
 import hashlib, os, select, struct, subprocess as sp, sys, time, tty, zlib
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
@@ -16,8 +17,12 @@ if (magic,load,entry,size)!=(0x27051956,0x208000,0x208000,len(img)-64) \
    or zlib.crc32(img[:4]+bytes(4)+img[8:64])!=crc or zlib.crc32(img[64:])!=dcrc:
     sys.exit('Bad image header')
 cfg=(out/'config').read_text().splitlines()
-for item in ('# CONFIG_MMC is not set','# CONFIG_MTD is not set','CONFIG_MACH_RIB=y'):
+for item in ('# CONFIG_MTD is not set','CONFIG_MACH_RIB=y'):
     if item not in cfg: sys.exit('Refusing: '+item+' expected')
+kernel=zlib.decompress(img[img.index(b'\x1f\x8b\x08'):],31)
+if '# CONFIG_MMC is not set' not in cfg and (b'rib: refused storage command' not in kernel
+   or '!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg)' not in (out/'msm_sdcc-locked.c').read_text()):
+    sys.exit('Refusing: storage lock missing')
 def mode(): return sp.check_output(['tools/usb'],text=True,timeout=4).strip()
 def ports(): return set(Path('/dev').glob('cu.usbmodem*'))
 devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()

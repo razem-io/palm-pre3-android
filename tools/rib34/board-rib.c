@@ -14,11 +14,15 @@
 #include <linux/regulator/consumer.h>
 #include <linux/io.h>
 #include <linux/err.h>
+#include <linux/gpio.h>
+#include <linux/mmc/host.h>
 #include <asm/mach-types.h>
 #include <asm/mach/arch.h>
 #include <asm/hardware/vic.h>
+#include <asm/mach/mmc.h>
 #include <asm/setup.h>
 #include <mach/board.h>
+#include <mach/gpiomux.h>
 #include <mach/memory.h>
 #include <mach/msm_iomap.h>
 #include <mach/msm_hsusb.h>
@@ -123,6 +127,43 @@ static struct msm_spm_platform_data rib_spm __initdata = {
 	.vctl_timeout_us = 50,
 };
 
+static void rib_pins(const unsigned *pins, int count)
+{
+	int i;
+
+	for (i = 0; i < count; i++)
+		if (gpio_tlmm_config(pins[i], GPIO_CFG_ENABLE))
+			pr_err("rib: pin setting %x failed\n", pins[i]);
+}
+
+#define MMC_PIN(n, pull, ma) \
+	GPIO_CFG(n, 1, GPIO_CFG_OUTPUT, GPIO_CFG_##pull, GPIO_CFG_##ma##MA)
+
+/* Internal storage: 8 data lines, always powered. Pins stay active. */
+static const unsigned rib_mmc_pins[] = {
+	GPIO_CFG(132, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_DOWN, GPIO_CFG_2MA),
+	MMC_PIN(64, NO_PULL, 16), MMC_PIN(65, NO_PULL, 8),
+	MMC_PIN(69, PULL_UP, 8), MMC_PIN(68, NO_PULL, 8),
+	MMC_PIN(67, NO_PULL, 8), MMC_PIN(66, NO_PULL, 8),
+	MMC_PIN(115, NO_PULL, 8), MMC_PIN(114, NO_PULL, 8),
+	MMC_PIN(113, NO_PULL, 8), MMC_PIN(112, PULL_UP, 8),
+};
+
+static u32 rib_mmc_power(struct device *dev, unsigned int vdd)
+{
+	return 0;
+}
+
+static struct mmc_platform_data rib_mmc = {
+	.ocr_mask	= MMC_VDD_165_195,
+	.translate_vdd	= rib_mmc_power,
+	.mmc_bus_width	= MMC_CAP_8_BIT_DATA,
+	.msmsdcc_fmin	= 144000,
+	.msmsdcc_fmid	= 24576000,
+	.msmsdcc_fmax	= 49152000,
+	.nonremovable	= 1,
+};
+
 static struct platform_device *rib_devices[] __initdata = {
 	&rib_regulators,
 	&msm_device_smd,
@@ -141,6 +182,8 @@ static void __init rib_init(void)
 	msm_pm_set_platform_data(rib_pm, ARRAY_SIZE(rib_pm));
 	msm_pm_register_irqs();
 	platform_add_devices(rib_devices, ARRAY_SIZE(rib_devices));
+	rib_pins(rib_mmc_pins, ARRAY_SIZE(rib_mmc_pins));
+	msm_add_sdcc(2, &rib_mmc);
 }
 
 static struct memtype_reserve rib_reserve_table[] __initdata = {

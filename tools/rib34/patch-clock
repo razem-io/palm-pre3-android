@@ -1,0 +1,19 @@
+#!/bin/bash
+# Palm's modem does not know the "fixed" memory clock. Without this the DMA
+# unit, and later the graphics parts, cannot switch their clocks on. The CPU
+# driver already requests the memory speed through the ordinary clock.
+set -euo pipefail
+f=arch/arm/mach-msm/clock-pcom.c
+if ! grep -q 'rib:' $f; then
+perl -0pi -e '
+$a = s/(static int _pc_clk_set_min_rate.*?)\n\telse\n\t\treturn \(int\)id < 0 \? -EINVAL : 0;\n\}/$1
+	else if ((int)id < 0 && to_pcom_clk(clk)->id == P_EBI1_FIXED_CLK) {
+		printk_once(KERN_INFO "rib: modem has no fixed memory clock\\n");
+		return 0;
+	} else
+		return (int)id < 0 ? -EINVAL : 0;
+}/s;
+die "clock" unless $a == 1;
+' $f
+fi
+sed -n '/^static int _pc_clk_set_min_rate/,/^}/p' $f | grep -q 'rib:'
