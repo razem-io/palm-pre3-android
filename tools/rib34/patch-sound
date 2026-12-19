@@ -1,0 +1,95 @@
+#!/bin/bash
+# Inside the 3.4 tree: sound of the Pre 3 (see rib_sound.c and rib_card.h).
+set -euo pipefail
+cmp -s /rib34/rib_sound.c arch/arm/mach-msm/rib_sound.c || cp /rib34/rib_sound.c arch/arm/mach-msm/
+cmp -s /rib34/rib_card.h sound/soc/msm/rib_card.h || cp /rib34/rib_card.h sound/soc/msm/
+sed -n '/^#define DEC0_FORMAT/,/^static struct platform_device msm_device_adspdec/p' \
+    arch/arm/mach-msm/board-semc_mogami.c > /tmp/d
+printf '\t.name = "msm_adspdec",\n\t.id = -1,\n\t.dev.platform_data = &msm_device_adspdec_database,\n};\n' >> /tmp/d
+cmp -s /tmp/d arch/arm/mach-msm/rib_decoders.h || cp /tmp/d arch/arm/mach-msm/rib_decoders.h
+m=arch/arm/mach-msm/Makefile
+grep -q rib_sound $m || echo 'obj-$(CONFIG_MACH_RIB) += rib_sound.o' >> $m
+m=arch/arm/mach-msm/qdsp5v2/Makefile
+grep -q MACH_RIB $m || printf '\nobj-$(CONFIG_MACH_RIB) += snddev_icodec.o\n' >> $m
+k=sound/soc/msm/Kconfig
+grep -q MACH_RIB $k || sed -i 's/^\tselect SND_MSM7KV2_DAI_SOC$/&\n\tselect SND_SOC_WM8994 if MACH_RIB/' $k
+grep -q MACH_RIB $k
+f=sound/soc/msm/msm7x30.c
+if ! grep -q 'rib:' $f; then
+perl -0pi -e '
+$a = s/(static int device_index;)/#include "rib_card.h" \/* rib: *\/\n\n$1/;
+# The clock of the chip follows the opened route.
+$b = s/(\t\t\tdev_info->opened = 1;\n)/$1\t\t\tif (rib_route_opened(dev_info))\n\t\t\t\tpr_err("rib: no clock for %s\\n", dev_info->name);\n/;
+# The chip has controls of its own, so count from the first route.
+$c = s/(\t\tif \(!snd_dev_ctl_index\(idx\)\) \{\n)\t\t\terr = snd_ctl_add\(codec->card->snd_card,\n\t\t\t\tsnd_ctl_new1\(&snd_dev_controls\[idx\], NULL\)\);\n/$1\t\t\tstruct snd_kcontrol *k =\n\t\t\t\tsnd_ctl_new1(&snd_dev_controls[idx], NULL);\n\t\t\terr = snd_ctl_add(codec->card->snd_card, k);\n\t\t\tif (!idx && !err)\n\t\t\t\tdevice_index = k->id.numid;\n/;
+$d = s/\tdevice_index = simple_control \+ 1;\n//;
+$e = s/static struct snd_soc_dai_link msm_dai\[\] = \{\n.*?\n\};\n/static struct snd_soc_dai_link msm_dai[] = {
+\t{
+\t\t.name = "Playback",
+\t\t.stream_name = "AIF1",
+\t\t.cpu_dai_name = "msm-cpu-dai.0",
+\t\t.platform_name = "msm-dsp-audio.0",
+\t\t.codec_name = "wm8994-codec",
+\t\t.codec_dai_name = "wm8994-aif1",
+\t\t.init = msm_soc_dai_init,
+\t\t.ops = &rib_ops,
+\t},
+\t{
+\t\t.name = "Record",
+\t\t.stream_name = "AIF2",
+\t\t.cpu_dai_name = "msm-cpu-dai.0",
+\t\t.platform_name = "msm-dsp-audio.0",
+\t\t.codec_name = "wm8994-codec",
+\t\t.codec_dai_name = "wm8994-aif2",
+\t\t.ops = &rib_ops,
+\t},
+};
+/s;
+$g = s/(\t\.num_links = ARRAY_SIZE\(msm_dai\),\n)/$1\t.dapm_widgets = rib_widgets,\n\t.num_dapm_widgets = ARRAY_SIZE(rib_widgets),\n\t.dapm_routes = rib_paths,\n\t.num_dapm_routes = ARRAY_SIZE(rib_paths),\n/;
+$h = s/(static struct snd_soc_dai_link msm_dai)/static int rib_hw_params(struct snd_pcm_substream *sub,
+\t\t\t struct snd_pcm_hw_params *params)
+{
+\tstruct snd_soc_pcm_runtime *rtd = sub->private_data;
+
+\treturn rib_codec_rate(rtd->codec_dai, sub->stream,
+\t\t\t      params_rate(params), params_channels(params));
+}
+
+static struct snd_soc_ops rib_ops = {
+\t.hw_params = rib_hw_params,
+};
+
+$1/;
+die "sound $a$b$c$d$e$g$h" unless "$a$b$c$d$e$g$h" eq "1111111";
+' $f
+fi
+# "Stream" was number 2 as long as the codec had no controls.
+grep -q 'id.name, "Stream"' $f || sed -i 's/if (ucontrol->id.numid == 2)/if (!strcmp(kcontrol->id.name, "Stream"))/' $f
+grep -q 'kcontrol->id.name, "Stream"' $f
+# This kernel does not make widgets for the sound buses. The codec driver
+# expects them, and the first unknown name ends its list of connections.
+f=sound/soc/codecs/wm8994.c
+if ! grep -q '"AIF1DACDAT", "AIF1 Playback"' $f; then
+perl -0pi -e '
+$n  = s/(AIF_IN\("AIF([123])DACDAT", )NULL/$1"AIF$2 Playback"/g;
+$n += s/(AIF_OUT\("AIF([123])ADCDAT",\s+)NULL/$1"AIF$2 Capture"/g;
+$n += s/\t\{ "AIF[123]DACDAT", NULL, "AIF[123] Playback" \},\n//g;
+$n += s/\t\{ "AIF[123] Capture", NULL, "AIF[123]ADCDAT" \},\n//g;
+die "wm8994 $n" unless $n == 12;
+' $f
+fi
+f=sound/soc/msm/msm7kv2-pcm.c
+if ! grep -q 'rib:' $f; then
+perl -0pi -e '
+# The core has made both streams already.
+$a = s/\tret = snd_pcm_new_stream\(pcm, SNDRV_PCM_STREAM_PLAYBACK, 1\);\n\tif \(ret\)\n\t\treturn ret;\n\tret = snd_pcm_new_stream\(pcm, SNDRV_PCM_STREAM_CAPTURE, 1\);\n\tif \(ret\)\n\t\treturn ret;\n//;
+# Palm: waiting for this answer of the DSP can hang forever.
+$b = s/\tif \(prtd->enabled\)\n(\t\tret = wait_event_interruptible\(the_locks.eos_wait,\n\t\t\t\t\tprtd->eos_ack\);)/\tif (0) \/* rib: may never come *\/\n$1/;
+# Without a route the DSP never takes the rest.
+$c = s/ret = wait_event_interruptible\(the_locks.eos_wait,\n(\t\t\(!\(prtd->out\[0\].used\) && !\(prtd->out\[1\].used\)\))\);/ret = wait_event_interruptible_timeout(the_locks.eos_wait,\n$1, HZ \/ 2);/;
+die "pcm $a$b$c" unless "$a$b$c" eq "111";
+' $f
+fi
+# 0 is the saving mode for MP3 in the DSP, Palm starts in 6: plain samples.
+sed -i 's/^#define AUDPP_CONCURRENCY_DEFAULT 0\t.*/#define AUDPP_CONCURRENCY_DEFAULT 6\t\/* rib: as Palm *\//' arch/arm/mach-msm/qdsp5v2/audpp.c
+grep -q 'AUDPP_CONCURRENCY_DEFAULT 6' arch/arm/mach-msm/qdsp5v2/audpp.c

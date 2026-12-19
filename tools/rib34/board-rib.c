@@ -526,6 +526,8 @@ void rib_test_alive(unsigned seconds)
 	mod_timer(&rib_test_timer, jiffies + seconds * HZ);
 }
 
+void __init rib_sound_init(void);
+
 static void __init rib_init(void)
 {
 	mod_timer(&rib_test_timer, jiffies + 130 * HZ);
@@ -553,6 +555,7 @@ static void __init rib_init(void)
 	    sysfs_create_file(kernel_kobj, &rib_wifi_attr.attr))
 		pr_err("rib: no Wi-Fi control\n");
 	msm_add_sdcc(3, &rib_wifi_slot);
+	rib_sound_init();
 	msm_fb_register_device("mdp", &rib_mdp);
 	msm_fb_register_device("pmdh", &rib_mddi);
 }
