@@ -42,6 +42,7 @@ bash /rib34/patch-mmc
 bash /rib34/patch-clock
 bash /rib34/patch-display
 bash /rib34/patch-input
+bash /rib34/patch-usb
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib34/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 cp arch/arm/configs/nAa_anzu_defconfig .config

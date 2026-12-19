@@ -1,0 +1,24 @@
+#!/bin/bash
+# Inside the 3.4 tree: the serial line to the host handed on data while it held
+# a lock, and the receiver may sleep. Larger steps also make it faster.
+set -euo pipefail
+f=drivers/usb/gadget/u_serial.c
+sed -i 's/^\ttty->low_latency = 0;/\ttty->low_latency = 1;/' $f
+if ! grep -q 'rib:' $f; then
+perl -0pi -e '
+$a = s/\tif \(tty && do_push\)\n\t\ttty_flip_buffer_push\(tty\);\n/\tif (tty && do_push) {
+\t\t\/* rib: this may sleep *\/
+\t\ttty_kref_get(tty);
+\t\tspin_unlock_irq(&port->port_lock);
+\t\ttty_flip_buffer_push(tty);
+\t\ttty_kref_put(tty);
+\t\tspin_lock_irq(&port->port_lock);
+\t\ttty = port->port_tty;
+\t}
+/;
+die "usb" unless $a == 1;
+' $f
+fi
+grep -q 'rib:' $f
+sed -i 's/^#define N_TTY_BUF_SIZE 4096$/#define N_TTY_BUF_SIZE 32768/' include/linux/tty.h
+grep -q 'N_TTY_BUF_SIZE 32768' include/linux/tty.h
