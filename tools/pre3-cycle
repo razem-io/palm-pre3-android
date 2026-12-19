@@ -69,6 +69,7 @@ with (out/'serial.log').open('wb') as log:
                 elif line.strip()=='storage': op=b'D'
                 elif line.strip()=='sleep': op=b'Z'
                 elif line.strip()=='sleeplog': op=b'Y'
+                elif line.strip()=='dark': op=b'H'
                 elif line.strip() in ('install','boot-android','boot-webos'):
                     if '--allow-install' not in flags: print('Needs --allow-install',flush=True)
                     elif line.strip()=='install': op=b'N'
@@ -129,7 +130,7 @@ with (out/'serial.log').open('wb') as log:
                         if '--stay' in flags:
                             if not resident: sp.run(['tools/system-result','serial'],check=True)
                             keep=True
-                            print('Monitoring Android. Use input, keys, wifi, mixer, path, adreno, gles, soft, gllog, storage, sleep, sleeplog, install, boot-android, boot-webos, recover or webos.',flush=True)
+                            print('Monitoring Android. Use input, keys, wifi, mixer, path, adreno, gles, soft, gllog, storage, sleep, sleeplog, dark, install, boot-android, boot-webos, recover or webos.',flush=True)
                         elif '--recover' in flags:
                             sp.run(['tools/system-result','serial'],check=True)
                             if os.write(fd,b'R')!=1: raise OSError()

@@ -446,6 +446,7 @@ static void control(pid_t touch,int radio){
                 if(c=='L')gpu_log();
                 if(c=='D')storage_probe();
                 if(c=='Y')sleep_report();
+                if(c=='H'){pid_t k=hold_guards();dark_test();if(k>0){kill(k,SIGKILL);waitpid(k,NULL,0);}}
                 if(c=='Z'){pid_t k=hold_guards();sleep_test();if(k>0){kill(k,SIGKILL);waitpid(k,NULL,0);}}
                 if(c=='M'){mixer_probe();check_audio_controls();}
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){

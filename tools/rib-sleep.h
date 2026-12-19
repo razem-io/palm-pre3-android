@@ -87,16 +87,16 @@ static void sleep_test(void){
     sleep(3);
     int key=power_key(),waited=0,naps=0;
     long before=slept(),last=before;
-    while(waited<450&&slept()-before<15){
-        usleep(100000);
+    while(waited<2250&&slept()-before<15){
+        usleep(20000);
         /* A short wake-up consumes the timer. Without it the phone sleeps on. */
         if(slept()-last>=1){last=slept();naps++;}
         if(number(timer)==0)put(timer,"20");
-        if(++waited%150==0)wake_locks(locks,sizeof locks);
+        if(++waited%750==0)wake_locks(locks,sizeof locks);
     }
     long gone=slept()-before;
     put(timer,"0");
-    fprintf(out,"seconds=%ld naps=%d waited_ms=%d key=%d percent=%d->%d held=%s\n",gone,naps,waited*100,key,level,number(A6 "getpercent"),locks);
+    fprintf(out,"seconds=%ld naps=%d waited_ms=%d key=%d percent=%d->%d held=%s\n",gone,naps,waited*20,key,level,number(A6 "getpercent"),locks);
     long pressed=millis();
     power_key();
     while(millis()-pressed<15000&&number("/sys/class/leds/lcd/brightness")<=0)usleep(20000);
@@ -113,4 +113,45 @@ static void sleep_test(void){
     put(USB_MODE,"peripheral\n");
     for(int i=0;i<9;i++){sleep(1);serial_reopen();}
     sleep_report();
+}
+static int contacts(void){
+    int down=-1;
+    FILE *f=fopen("/data/contact-count","r");
+    if(f){if(fscanf(f,"%d",&down)!=1)down=-1;fclose(f);}
+    return down<0?0:down;
+}
+static int count(const char *text,const char *word){
+    int n=0;
+    for(;(text=strstr(text,word));text++)n++;
+    return n;
+}
+/* With the cable the phone stays awake, so the light must go off by itself.
+ * Nobody touches the phone meanwhile. Switching the touch screen's supply must
+ * not look like a touch. */
+static void dark_test(void){
+    static char logbuf[131073];
+    const char *light="/sys/class/leds/lcd/brightness";
+    int dark=0,off_touch=0,on_touch=0;
+    long off=0,on=0,start;
+    syscall(SYS_syslog,5,NULL,0);
+    for(int i=0;i<10;i++){
+        int before=contacts();
+        start=millis();
+        if(!power_key())break;
+        while(millis()-start<5000&&number(light)>0)usleep(20000);
+        if(millis()-start>off)off=millis()-start;
+        sleep(2);
+        dark+=number(light)==0;
+        int middle=contacts();
+        off_touch+=middle-before;
+        start=millis();
+        power_key();
+        while(millis()-start<5000&&number(light)<=0)usleep(20000);
+        if(millis()-start>on)on=millis()-start;
+        sleep(2);
+        on_touch+=contacts()-middle;
+    }
+    int n=syscall(SYS_syslog,3,logbuf,sizeof logbuf-1);
+    logbuf[n>0?n:0]=0;
+    printf("PRE3_DARK dark=%d/10 refused=%d panel_off=%d panel_on=%d max_off_ms=%ld max_on_ms=%ld touches_off=%d touches_on=%d\n",dark,count(logbuf,"boost is requested"),count(logbuf,"nt35560_lcd_off"),count(logbuf,"nt35560_lcd_on"),off,on,off_touch,on_touch);
 }
