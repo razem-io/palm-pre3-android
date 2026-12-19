@@ -418,8 +418,30 @@ Fallen:
 - Der AR6003 hat keinen beschriebenen OTP-Speicher. ath6kl überspringt ihn und startet die Firmware an der festen Adresse `0x945d00`.
 - Der Akku ist nur nachgebildet (`TEST_POWER`, immer 50 Prozent), weil der Treiber für den A6 fehlt.
 
+#### Ton
+
+Der Ton läuft vom Android-Mischer über den Signalprozessor (DSP) zum Codec Wolfson WM8958. `tools/rib34/rib_sound.c` meldet die Geräte an, `rib_card.h` gibt dem Codec seinen Takt, `patch-sound` ändert die Treiber und `tools/rib-audio.c` ist das Tonmodul für Android.
+
+**Der Lautsprecher bleibt in Tests stumm.** Solange `/data/rib-mute` existiert, läuft alles außer dem Ausgang. `rib-pack44` legt die Datei bei jedem Start an. Nach `run rm /data/rib-mute` ist die nächste Wiedergabe hörbar, sobald der Kanal einmal geschlossen war (drei Sekunden Ruhe).
+
+Geprüft am 19.12.2026 mit Image `100262cbf66ae4bcd94790112d050266caa2d904a613f4f019260536eb26d785`, alles stumm:
+
+- `/system/rib/sound-test` schickt zwei Sekunden Stille direkt an den Treiber: 1,98 Sekunden, keine Lücke.
+- `RibTone play SEKUNDEN PEGEL` (`/system/rib/tone.jar`) spielt 440 Hz über AudioTrack. Wandler, Takte und Lautsprechertreiber des Codecs schalten sich dabei ein. Seine Signalerkennung (Register 0x732, Bit 9) schlug in drei Läufen mit Ton an und in zwei Läufen mit Stille nicht.
+
+Wie es klingt und wie laut es ist, hat noch niemand gehört. Mikrofon, Kopfhörer, Hörmuschel und Telefonate sind nicht angebunden.
+
+Fallen:
+
+- Der Treiber fand „Stream“ über die Nummer 2. Mit den Reglern des Codecs ist es eine andere, er sucht jetzt den Namen.
+- Dieser Kernel legt keine Anschlüsse für die Tonbusse an. Der Codectreiber erwartet sie, und nach dem ersten unbekannten Namen fehlten alle weiteren Verbindungen.
+- Der DSP-Treiber ersetzte die Funktionen der Tonschicht durch eigene. Der DSP spielte dann pünktlich, aber der Codec blieb aus. Die Dauer der Wiedergabe beweist deshalb allein nichts.
+- Der DSP muss wie bei Palm im Modus 6 starten, nicht im Sparmodus 0.
+- Beim Schließen wartet der Treiber höchstens eine halbe Sekunde. Palms Treiber konnte dort hängen.
+
 | Teil | Stand in 3.4 |
 | --- | --- |
+| Ton | Lautsprecherweg läuft bis in den Codec, stumm geprüft; Mikrofon und Kopfhörer fehlen |
 | Interner Speicher | liest, Schreiben gesperrt |
 | Grafikchip | läuft, Android 4.4 zeichnet mit dem Adreno 205 |
 | WLAN | ath6kl läuft, Android 4.4 zeigt Netze; Verbindung noch nicht geprüft |
