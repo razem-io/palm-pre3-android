@@ -24,7 +24,8 @@ extern int __android_log_print(int,const char*,const char*,...);
 /* Later versions of Android look at more functions than the 4.1 headers know.
  * The space after each struct says that they are not there. */
 struct out { struct audio_stream_out stream; void *later[16]; struct pcm *pcm; struct mixer *mix; int active,linked; };
-/* Playback subset of Mantaray msm_media_case. Keep boost off and volume low. */
+/* Playback subset of Mantaray msm_media_case, with its volume, equalizer and
+ * limiter (DRC). The limiter belongs to the boost, do not use one alone. */
 static int control(struct mixer *m,const char *name,int a,int b){
     struct mixer_ctl *c=mixer_get_ctl_by_name(m,name);
     if(!c||mixer_ctl_set_value(c,0,a)<0||(mixer_ctl_get_num_values(c)>1&&mixer_ctl_set_value(c,1,b)<0)){
@@ -34,8 +35,15 @@ static int control(struct mixer *m,const char *name,int a,int b){
 }
 static const struct setting {const char *name; int a,b;} playback[]={
     {"Speaker Switch",0,0},
-    {"Speaker Boost Volume",0,0},
-    {"Speaker Volume",40,40},
+    {"AIF1DAC1 EQ1 Volume",0,0},
+    {"AIF1DAC1 EQ2 Volume",9,0},
+    {"AIF1DAC1 EQ3 Volume",18,0},
+    {"AIF1DAC1 EQ4 Volume",6,0},
+    {"AIF1DAC1 EQ5 Volume",0,0},
+    {"AIF1DAC1 EQ Switch",1,0},
+    {"AIF1DAC1 DRC Switch",1,0},
+    {"Speaker Boost Volume",5,0},
+    {"Speaker Volume",51,51},
     {"Speaker Mixer Volume",3,3},
     {"DAC1L Mixer AIF1.1 Switch",1,0},
     {"DAC1R Mixer AIF1.1 Switch",1,0},

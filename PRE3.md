@@ -429,7 +429,9 @@ Geprüft am 19.12.2026 mit Image `100262cbf66ae4bcd94790112d050266caa2d904a613f4
 - `/system/rib/sound-test` schickt zwei Sekunden Stille direkt an den Treiber: 1,98 Sekunden, keine Lücke.
 - `RibTone play SEKUNDEN PEGEL` (`/system/rib/tone.jar`) spielt 440 Hz über AudioTrack. Wandler, Takte und Lautsprechertreiber des Codecs schalten sich dabei ein. Seine Signalerkennung (Register 0x732, Bit 9) schlug in drei Läufen mit Ton an und in zwei Läufen mit Stille nicht.
 
-Wie es klingt und wie laut es ist, hat noch niemand gehört. Mikrofon, Kopfhörer, Hörmuschel und Telefonate sind nicht angebunden.
+Am 19.12.2026 hörte der Nutzer den Testton aus dem Lautsprecher, mit den vorsichtigen ersten Werten (Lautstärke 40, ohne Verstärkung) aber sehr leise. Seitdem setzt das Tonmodul Palms Werte aus `msm_media_case`: Lautstärke 51, Verstärkung 5, dazu Entzerrer und Pegelbegrenzer. Das sind rechnerisch 18,5 dB mehr. Die Register bestätigen die Werte, das Urteil des Nutzers zu Klang und Lautstärke steht noch aus.
+
+Mikrofon, Kopfhörer, Hörmuschel und Telefonate sind nicht angebunden.
 
 Fallen:
 
