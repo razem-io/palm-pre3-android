@@ -402,16 +402,32 @@ Format der Touch-Daten: `FF` trennt Pakete, `FE 00` und `FE 01` stehen für `FE`
 
 Images über 4,1 MB lehnt `rib-try34` ab: Eines mit 6,7 MB hängte bootie auf, bis der Akku entnommen wurde.
 
+#### Android 4.4 aus dem RAM
+
+`tools/rib-pack44` baut aus dem Android-4.4.2-Image des SDK ein Paket für den Pre 3 (`out/pre3/k44/payload`). Vorher nötig: `tools/rib-gfx 19`, `tools/rib-adapter` und `tools/rib-kernel34`. `tools/rib-try34 SHA256 --android DATEI` startet den Kernel und schickt das Paket über USB, 122 MB in 26 Sekunden. Android ist weitere 42 Sekunden später bereit. Auf dem Telefon wird nichts gespeichert.
+
+In DATEI steht ein Schritt pro Zeile: `ready`, `sleep N`, `run BEFEHL`, `tap X Y` (künstlicher Finger) und `screen NAME` (Bild aus dem Bildspeicher). Nach `follow` bleibt Android an und führt Zeilen aus, die später dazukommen, bis `end`. Protokolle und Bilder liegen in `out/pre3/k44`. Sie können Namen und Adressen von WLAN-Netzen enthalten und bleiben lokal. Android 4.4 kennt weder `wc`, `tail`, `head` noch `sed`.
+
+Lauf am 19.12.2026 mit Image `af6d7e5b4072b9090f163520e65d9ecf6a7c45eda62e066244f928e1b3d5d512`: Launcher, Einstellungen, Rechner, App-Wechsel und Browser laufen. Der Browser startet in 2,8 Sekunden, die WLAN-Einstellungen zeigen nach einer Sekunde elf gesicherte Netze. Keine Abstürze, keine abgelehnten Grafikpuffer. Eine WLAN-Verbindung ist noch nicht geprüft, weil auf dem Telefon kein Netz gespeichert ist. Ein im installierten Android gespeichertes Netz wird beim Start übernommen.
+
+Fallen:
+
+- Ohne `device_provisioned=1` gilt das Telefon als gesperrt und der Browser beendet sich wortlos. `rib-wifi44.sh` setzt den Wert.
+- Ab Android 4.4 bekommt SurfaceFlinger eigene Puffer über einen anderen Prozess zurück. Das Grafikspeichermodul muss sie dann neu einblenden, sonst fehlen die Vorschaubilder.
+- Palms wpa_supplicant 0.6.10 kennt die Befehle von 4.4 nicht (`IFNAME=`, `BSS RANGE=`). `rib-signal.c` übersetzt sie, `tools/test-rib-signal` prüft das ohne Telefon.
+- Der AR6003 hat keinen beschriebenen OTP-Speicher. ath6kl überspringt ihn und startet die Firmware an der festen Adresse `0x945d00`.
+- Der Akku ist nur nachgebildet (`TEST_POWER`, immer 50 Prozent), weil der Treiber für den A6 fehlt.
+
 | Teil | Stand in 3.4 |
 | --- | --- |
 | Interner Speicher | liest, Schreiben gesperrt |
-| Grafikchip | Treiber vorhanden |
-| WLAN | ath6kl vorhanden, Eignung für den AR6003 am Pre 3 ungeprüft |
+| Grafikchip | läuft, Android 4.4 zeichnet mit dem Adreno 205 |
+| WLAN | ath6kl läuft, Android 4.4 zeigt Netze; Verbindung noch nicht geprüft |
 | Tastatur, PM8058 | läuft, alle 35 Tasten ohne Finger geprüft |
 | Display nt35560 | läuft mit 60 Bildern pro Sekunde, Testbild am Telefon bestätigt |
 | Displaylicht LM3528 | Palms Treiber läuft auf der festen Helligkeit 40 |
 | Tastenlicht LM8502 | fehlt (1781 Zeilen) |
-| Touch | eigener kleiner Empfänger statt Palms serieller Treiber, mit nachgebildetem Finger geprüft, mit echtem Finger noch nicht |
+| Touch | eigener kleiner Empfänger statt Palms serieller Treiber, mit nachgebildetem Finger geprüft |
 | Tasten und Schieber | laufen, ohne Finger geprüft (siehe Selbsttest) |
 | Akkuchip A6, Ladechip SMB339 | fehlt (rund 7100 und 353 Zeilen) |
 
