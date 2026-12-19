@@ -66,6 +66,8 @@ with (out/'serial.log').open('wb') as log:
                 elif line.strip()=='soft': op=b'S'
                 elif line.strip()=='gllog': op=b'L'
                 elif line.strip()=='storage': op=b'D'
+                elif line.strip()=='sleep': op=b'Z'
+                elif line.strip()=='sleeplog': op=b'Y'
                 elif line.strip() in ('install','boot-android','boot-webos'):
                     if '--allow-install' not in flags: print('Needs --allow-install',flush=True)
                     elif line.strip()=='install': op=b'N'
@@ -99,7 +101,8 @@ with (out/'serial.log').open('wb') as log:
         if fd is None and '0525:a4a7' in state and len(new)==1:
             fd=os.open(new.pop(),os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
             tty.setraw(fd)
-            if attach:
+            # Also after a short disconnection, for example in the sleep test.
+            if attach or (requested and '--stay' in flags and not ack):
                 keep=requested=True
                 os.write(fd,b'C%010d'%time.time())
         if fd is None:
@@ -119,7 +122,7 @@ with (out/'serial.log').open('wb') as log:
                         if '--stay' in flags:
                             if not resident: sp.run(['tools/system-result','serial'],check=True)
                             keep=True
-                            print('Monitoring Android. Use input, keys, wifi, mixer, path, adreno, gles, soft, gllog, storage, install, boot-android, boot-webos, recover or webos.',flush=True)
+                            print('Monitoring Android. Use input, keys, wifi, mixer, path, adreno, gles, soft, gllog, storage, sleep, sleeplog, install, boot-android, boot-webos, recover or webos.',flush=True)
                         elif '--recover' in flags:
                             sp.run(['tools/system-result','serial'],check=True)
                             if os.write(fd,b'R')!=1: raise OSError()

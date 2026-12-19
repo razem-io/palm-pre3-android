@@ -95,6 +95,7 @@ static void radio_diag(void){
         number(STAT "tx_dropped"),number(STAT "tx_errors"));
 #undef STAT
 }
+#include "rib-sleep.h"
 static void wireless(void){
     puts("PRE3_WLAN_BEGIN");
     int f=open("/system/rib/ar6000.ko",O_RDONLY);
@@ -421,13 +422,13 @@ static void control(pid_t touch,int radio){
             wlan_events();
             int n=poll(&p,1,1000);
             if(n<0 || (n>0 && !(p.revents&POLLIN))){
-                if(!internal)break;
-                sleep(1); /* cable unplugged */
+                sleep(1); /* cable unplugged, a new connection needs a new open */
+                serial_reopen();
                 continue;
             }
             if(n>0){
                 char c;
-                if(read(1,&c,1)!=1){if(internal){sleep(1);continue;}break;}
+                if(read(1,&c,1)!=1){sleep(1);serial_reopen();continue;}
                 if(c=='W'){sync();restart();}
                 if(c=='N'){pid_t k=hold_guards();storage_install();if(k>0){kill(k,SIGKILL);waitpid(k,NULL,0);}}
                 if(c=='U')upload();
@@ -442,6 +443,8 @@ static void control(pid_t touch,int radio){
                 if(c=='S')renderer(0);
                 if(c=='L')gpu_log();
                 if(c=='D')storage_probe();
+                if(c=='Y')sleep_report();
+                if(c=='Z'){pid_t k=hold_guards();sleep_test();if(k>0){kill(k,SIGKILL);waitpid(k,NULL,0);}}
                 if(c=='M'){mixer_probe();check_audio_controls();}
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
                     radio=1;
