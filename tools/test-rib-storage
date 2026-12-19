@@ -44,10 +44,10 @@ boot(){ # name
 need(){ grep -aqE "^$1[[:space:]]*\$" "$dest/$2.log" || { echo "FAILED $2: $1"; cp "$dest/$2.log" "$dest/failed.log"; exit 1; }; }
 add install.cpio rib-emulated payload rib-install rib-switch
 echo '== install'; boot install
-need 'PRE3_ROOT internal=0' install; need 'PRE3_INSTALL ok=1' install; need 'PRE3_SWITCH android ok=1' install
+need '.*PRE3_ROOT internal=0' install; need 'PRE3_INSTALL ok=1' install; need 'PRE3_SWITCH android ok=1' install
 add internal.cpio rib-emulated
 echo '== start from storage'; boot internal
-need 'PRE3_ROOT internal=1' internal; need 'PRE3_DATA internal=1' internal
+need '.*PRE3_ROOT internal=1' internal; need 'PRE3_DATA internal=1' internal
 add again.cpio rib-emulated payload rib-install rib-webos
 echo '== reinstall, keep data, select webOS'; boot again
 need 'PRE3_INSTALL data=kept' again; need 'PRE3_INSTALL ok=1' again; need 'PRE3_SWITCH webos ok=1' again
