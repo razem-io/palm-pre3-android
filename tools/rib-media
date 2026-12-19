@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Keep the stock media scanner from crashing with its wake lock held.
+
+Android 4.1 uses a timestamp in whole seconds as the unique key of its media
+log. Two entries in one second throw, and the phone never sleeps again.
+Replace that one statement with one of the same length that skips the entry."""
+import struct,sys,zlib
+from pathlib import Path
+path=Path(sys.argv[1])
+old=b"INSERT INTO log (time, message) VALUES (datetime('now'),?);\0"
+new=b"INSERT OR IGNORE INTO log VALUES(datetime('now'),?);"
+new=new.ljust(len(old)-1)+b'\0'
+data=bytearray(path.read_bytes())
+start,size=struct.unpack_from('<2I',data,8)
+dex=data[start:start+size]
+if data[:4]!=b'dey\n' or dex[:4]!=b'dex\n' or dex.count(old)!=1: raise ValueError('Unexpected MediaProvider')
+if struct.unpack_from('<I',dex,8)[0]!=zlib.adler32(dex[12:]): raise ValueError('Checksum')
+dex=dex.replace(old,new)
+struct.pack_into('<I',dex,8,zlib.adler32(dex[12:]))
+data[start:start+size]=dex
+path.write_bytes(data)

@@ -10,11 +10,14 @@ tools/rib-stock
 tools/rib-keys
 tools/rib-board
 docker build -t webos-android:rib - <Dockerfile.rib
+docker build -t webos-android:boot16 - <Dockerfile.boot16
 tools/rib-adapter
 tools/rib-audio
 tools/rib-app-build
 tools/rib-gfx
-docker build -t webos-android:boot16 - <Dockerfile.boot16
+mkdir -p out/pre3/media
+docker run --network none --rm -v "$PWD/out/pre3/api16:/guest:ro" -v "$PWD/out/pre3/media:/out" webos-android:boot16 debugfs -R "dump /app/MediaProvider.odex /out/MediaProvider.odex" /guest/system.img 2>/dev/null
+tools/rib-media out/pre3/media/MediaProvider.odex
 docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" -v "$PWD/tools:/src:ro" -v "$PWD/$dest:/out" webos-android:boot16 bash -ec '
 mkdir /tree /rootfs
 cd /tree
@@ -56,6 +59,7 @@ for app in Launcher2 SettingsProvider SystemUI Settings PackageInstaller LatinIM
     for ext in apk odex; do echo dump /app/$app.$ext app/$app.$ext; done
 done | debugfs -f - /guest/api16/system.img >/dev/null
 test -s app/Launcher2.apk
+cp /guest/media/MediaProvider.odex app/
 # The observer fills these two links in /data to switch the renderer.
 rm lib/egl/egl.cfg
 ln -s /data/rib-gl/egl.cfg lib/egl/egl.cfg
