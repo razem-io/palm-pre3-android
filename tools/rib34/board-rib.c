@@ -26,6 +26,9 @@
 #include <linux/msm_ssbi.h>
 #include <linux/reboot.h>
 #include <linux/timer.h>
+#include <linux/delay.h>
+#include <linux/kobject.h>
+#include <mach/rpc_pmapp.h>
 #include <linux/mmc/host.h>
 #include <asm/mach-types.h>
 #include <asm/mach/arch.h>
@@ -175,6 +178,75 @@ static struct mmc_platform_data rib_mmc = {
 	.msmsdcc_fmax	= 49152000,
 	.nonremovable	= 1,
 };
+
+/* Wi-Fi chip AR6003 on the third card slot. It has no supply before Android
+ * asks for it through /sys/kernel/rib_wifi, its driver needs /system. */
+#define WIFI_RESET	162
+#define WIFI_EN		164
+#define WIFI_PIN(pin, pull, ma) \
+	GPIO_CFG(pin, 1, GPIO_CFG_INPUT, GPIO_CFG_##pull, GPIO_CFG_##ma##MA)
+
+static const unsigned rib_wifi_pins[] = {
+	GPIO_CFG(WIFI_RESET, 0, GPIO_CFG_OUTPUT, GPIO_CFG_PULL_UP, GPIO_CFG_4MA),
+	GPIO_CFG(WIFI_EN, 0, GPIO_CFG_OUTPUT, GPIO_CFG_NO_PULL, GPIO_CFG_2MA),
+	GPIO_CFG(142, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_4MA),
+	WIFI_PIN(110, NO_PULL, 16), WIFI_PIN(111, NO_PULL, 8),
+	WIFI_PIN(116, NO_PULL, 8), WIFI_PIN(117, NO_PULL, 8),
+	WIFI_PIN(118, NO_PULL, 8), WIFI_PIN(119, NO_PULL, 8),
+};
+
+static void (*rib_wifi_changed)(int present, void *host);
+static void *rib_wifi_host;
+static int rib_wifi_on;
+
+static int rib_wifi_register(void (*callback)(int, void *), void *host)
+{
+	rib_wifi_changed = callback;
+	rib_wifi_host = host;
+	return 0;
+}
+
+static struct mmc_platform_data rib_wifi_slot = {
+	.ocr_mask	= MMC_VDD_20_21,
+	.translate_vdd	= rib_mmc_power,
+	.mmc_bus_width	= MMC_CAP_4_BIT_DATA,
+	.msmsdcc_fmin	= 144000,
+	.msmsdcc_fmid	= 24576000,
+	.msmsdcc_fmax	= 49152000,
+	.register_status_notify = rib_wifi_register,
+};
+
+static ssize_t rib_wifi_show(struct kobject *k, struct kobj_attribute *a,
+			     char *buf)
+{
+	return sprintf(buf, "%d\n", rib_wifi_on);
+}
+
+static ssize_t rib_wifi_store(struct kobject *k, struct kobj_attribute *a,
+			      const char *buf, size_t size)
+{
+	int on = buf[0] == '1';
+
+	if (on != rib_wifi_on) {
+		/* The shared supply must not enter its saving mode meanwhile. */
+		int rc = pmapp_smps_mode_vote("WIFI", PMAPP_VREG_S4, on ?
+					PMAPP_SMPS_MODE_VOTE_PWM :
+					PMAPP_SMPS_MODE_VOTE_DONTCARE);
+		if (rc)
+			return rc < 0 ? rc : -EIO;
+		rib_pins(rib_wifi_pins, ARRAY_SIZE(rib_wifi_pins));
+		gpio_set_value(WIFI_RESET, on);
+		gpio_set_value(WIFI_EN, on);
+		rib_wifi_on = on;
+		msleep(250);
+		if (rib_wifi_changed)
+			rib_wifi_changed(on, rib_wifi_host);
+	}
+	return size;
+}
+
+static struct kobj_attribute rib_wifi_attr =
+	__ATTR(rib_wifi, 0600, rib_wifi_show, rib_wifi_store);
 
 /* Picture memory: three pictures of 480x800 in 32 bit, rounded up. */
 #define RIB_FB_SIZE	0x480000
@@ -431,6 +503,8 @@ static struct platform_device *rib_devices[] __initdata = {
 	&msm_device_gadget_peripheral,
 	FS_PCOM(FS_MDP, "vdd", "mdp.0"),
 	&rib_fb,
+	FS_PCOM(FS_GFX3D, "vdd", "kgsl-3d0.0"),
+	&msm_kgsl_3d0,
 	&qup_device_i2c,
 	&msm_device_ssbi_pmic1,
 	&rib_gpio_keys_device,
@@ -445,6 +519,12 @@ static void rib_test_over(unsigned long unused)
 	emergency_restart();
 }
 static DEFINE_TIMER(rib_test_timer, rib_test_over, 0, 0);
+
+/* "alive" in rib_test.c: a running Android asks for more time. */
+void rib_test_alive(unsigned seconds)
+{
+	mod_timer(&rib_test_timer, jiffies + seconds * HZ);
+}
 
 static void __init rib_init(void)
 {
@@ -468,6 +548,11 @@ static void __init rib_init(void)
 	platform_add_devices(rib_devices, ARRAY_SIZE(rib_devices));
 	rib_pins(rib_mmc_pins, ARRAY_SIZE(rib_mmc_pins));
 	msm_add_sdcc(2, &rib_mmc);
+	if (gpio_request(WIFI_RESET, "WIFI_RESET") ||
+	    gpio_request(WIFI_EN, "WIFI_EN") ||
+	    sysfs_create_file(kernel_kobj, &rib_wifi_attr.attr))
+		pr_err("rib: no Wi-Fi control\n");
+	msm_add_sdcc(3, &rib_wifi_slot);
 	msm_fb_register_device("mdp", &rib_mdp);
 	msm_fb_register_device("pmdh", &rib_mddi);
 }

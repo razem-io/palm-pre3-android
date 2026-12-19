@@ -11,12 +11,13 @@
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <signal.h>
 #include <sys/utsname.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
-#define LIFETIME 90
+#define LIFETIME 100
 
 static double now(void){
     struct timespec t;
@@ -56,6 +57,7 @@ static void file(int fd,const char *path){
 #include "display-check.h"
 #include "self-test.h"
 #include "input-check.h"
+#include "android.h"
 static void report(int fd){
     static char log[1<<18];
     struct utsname u;
@@ -85,11 +87,7 @@ int main(void){
     mount("devtmpfs","/dev","devtmpfs",0,NULL);
     close(open("/input.log",O_WRONLY|O_CREAT|O_TRUNC,0600));
     int events=open("/input.log",O_RDONLY|O_CLOEXEC);
-    if(!fork()){display();_exit(0);}
     mount("debugfs","/sys/kernel/debug","debugfs",0,NULL);
-    if(!fork()){inputs();_exit(0);}
-    if(!fork()){self_test();_exit(0);}
-    if(!fork())touch_program();
     while(now()-start<LIFETIME){
         if(fd<0){
             unsigned a,b;
@@ -106,9 +104,18 @@ int main(void){
         }
         if(fd>=0){
             char c;
-            /* K asks for the report, W restarts at once. */
+            /* K tests the drivers, A starts Android, W restarts at once. */
             while(read(fd,&c,1)==1){
-                if(c=='K'&&!sent){sent=1;report(fd);}
+                if(c=='K'&&!sent){
+                    sent=1;
+                    if(!fork()){display();_exit(0);}
+                    if(!fork()){inputs();_exit(0);}
+                    if(!fork()){self_test();_exit(0);}
+                    if(!fork())touch_program();
+                    sleep(5); /* the report includes the first pictures */
+                    report(fd);
+                }
+                if(c=='A'&&!sent)android(fd);
                 if(c=='W'){line(fd,"RIB34_RESTART\n");sleep(1);restart();}
             }
             if(sent){

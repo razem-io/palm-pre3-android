@@ -1,0 +1,158 @@
+#!/bin/bash
+# Pack Android 4.4.2 for the 3.4 test image. Runs only from RAM.
+# RIB_SOFT=1 draws with the CPU instead of the graphics chip.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=out/pre3/k44
+test -s out/pre3/api19/files.tar || { tools/pre3-sdk 19; tools/pre3-unpack 19; }
+mkdir -p "$out"
+tools/rib-gfx 19
+rm -rf "$out/ramdisk"; mkdir "$out/ramdisk"
+unzip -p out/pre3/api19/sdk.zip '*/ramdisk.img' | gzip -dc | (cd "$out/ramdisk" && cpio -idmu 2>/dev/null)
+python3 - "$out/ramdisk" <<'PY'
+import os,re,sys
+from pathlib import Path
+d=Path(sys.argv[1])
+s=(d/'init.rc').read_text()
+keep={'ueventd','healthd','servicemanager','vold','netd','surfaceflinger','zygote','drm','media','bootanim','installd','keystore','debuggerd'}
+parts=re.split(r'(?=^(?:service |on ))',s,flags=re.M)
+s=''.join(p for p in parts if not p.startswith('service ') or p.split()[1] in keep)
+s=re.sub(r'^import /init\.(usb|trace)\.rc$','',s,flags=re.M)
+s=re.sub(r'^    start (console|adbd)$','',s,flags=re.M)
+# A failing service must not send the phone into a recovery it does not have.
+s=s.replace('    critical\n','')
+# A kernel error in one program should stay readable instead of a restart.
+s=s.replace('panic_on_oops 1','panic_on_oops 0')
+(d/'init.rc').write_text(s)
+(d/'init.rib.rc').write_text('''on init
+    mkdir /mnt/media_rw/sdcard 0700 media_rw media_rw
+    mkdir /storage/sdcard 0770 system sdcard_rw
+    export EXTERNAL_STORAGE /storage/sdcard
+    symlink /storage/sdcard /sdcard
+    symlink /storage/sdcard /mnt/sdcard
+
+on early-init
+    mount debugfs debugfs /sys/kernel/debug
+
+on fs
+    mount tmpfs tmpfs /data mode=0771,uid=1000,gid=1000
+    mount tmpfs tmpfs /cache mode=0770,uid=1000,gid=2001
+
+on boot
+    # Sleep is untested on this kernel.
+    write /sys/power/wake_lock rib-test
+    chmod 0666 /dev/kgsl-3d0
+    chmod 0666 /dev/genlock
+    chown system system /sys/class/leds/lcd/brightness
+
+on post-fs-data
+    mkdir /data/misc/wifi/wlan0 0770 wifi wifi
+    mkdir /data/misc/wifi/sockets 0770 wifi wifi
+    mkdir /data/misc/dhcp 0770 dhcp dhcp
+    mkdir /data/system 0775 system system
+    symlink /data/misc/wifi/wlan0 /data/system/wpa_supplicant
+    copy /wifi.conf /data/misc/wifi/wpa_supplicant.conf
+    chown wifi wifi /data/misc/wifi/wpa_supplicant.conf
+    chmod 0660 /data/misc/wifi/wpa_supplicant.conf
+
+on property:sys.boot_completed=1
+    write /data/pre3-ready 1
+    start awake
+    write /sys/kernel/rib_wifi 1
+    start ribwifi
+
+service ribwifi /system/bin/sh /system/rib/rib-wifi44.sh
+    disabled
+    oneshot
+
+service wpa_supplicant /system/bin/sh /system/rib/rib-wpa.sh
+    class main
+    group wifi inet net_admin net_raw
+    setenv RIB_IFNAME wlan0
+    disabled
+    oneshot
+
+service dhcpcd_wlan0 /system/bin/dhcpcd -ABKL
+    class main
+    disabled
+    oneshot
+
+service iprenew_wlan0 /system/bin/dhcpcd -n
+    class main
+    disabled
+    oneshot
+
+service awake /system/bin/sh /system/bin/svc power stayon true
+    disabled
+    oneshot
+
+service riblog /system/bin/logcat -v threadtime -f /data/rib-log
+    class core
+
+service ribtouch /system/rib/ld --library-path /system/rib/lib /system/rib/touch
+    class main
+    setenv TP_CONFIG /system/rib/panel.xml
+''')
+soft=os.environ.get('RIB_SOFT')=='1'
+(d/'default.prop').write_text(('ro.kernel.qemu=1\nro.kernel.qemu.gles=0\n' if soft else 'ro.opengles.version=131072\n')+'''ro.secure=1
+ro.debuggable=0
+ro.allow.mock.location=0
+qemu.hw.mainkeys=0
+wifi.interface=wlan0
+wifi.supplicant_scan_interval=15
+ro.sf.lcd_density=240
+ro.config.low_ram=true
+ro.config.nocheckin=yes
+dalvik.vm.heapstartsize=5m
+dalvik.vm.heapgrowthlimit=48m
+dalvik.vm.heapsize=96m
+persist.sys.timezone=Europe/Berlin
+debug.sf.nobootanimation=1
+''')
+PY
+docker run --network none --rm -e RIB_SOFT="${RIB_SOFT:-}" -v "$PWD/out/pre3:/guest:ro" -v "$PWD/tools:/src:ro" -v "$PWD/$out:/out" webos-android:boot16 bash -ec '
+mkdir /tree; cd /tree
+tar xf /guest/api19/files.tar
+sed -i "/^ro.kernel.android.checkjni/d" build.prop
+rm -f bin/adb bin/aapt bin/dex2oat bin/oatdump bin/gdb* lib/libart* framework/core-libart.*
+mkdir -p app priv-app media rib/root usr/idc
+{
+for a in LatinIME PackageInstaller DocumentsUI UserDictionaryProvider CertInstaller KeyChain HTMLViewer Calculator DeskClock PacProcessor PrintSpooler Browser; do
+    for e in apk odex; do echo "dump /app/$a.$e app/$a.$e"; done; done
+echo "rdump /media/audio media"
+for a in DefaultContainerService DownloadProvider ExternalStorageProvider FusedLocation InputDevices Keyguard Launcher2 MediaProvider ProxyHandler Settings SettingsProvider SharedStorageBackup Shell SystemUI VpnDialogs; do
+    for e in apk odex; do echo "dump /priv-app/$a.$e priv-app/$a.$e"; done; done
+} | debugfs -f - /guest/api19/system.img >/dev/null 2>&1
+test -s priv-app/Launcher2.odex -a -s app/Browser.odex
+# No camera, position, sensors, Bluetooth or microphone here.
+sed -i -E "/hardware.(camera|location|sensor|bluetooth|microphone)/d" etc/permissions/handheld_core_hardware.xml
+rm -f etc/permissions/android.hardware.camera*.xml etc/permissions/*jazzhand.xml
+if test "$RIB_SOFT" != 1; then
+    rm lib/egl/*_emulation.so
+    cp /guest/adreno/libgsl.so /guest/adreno/libsc-a2xx.so /guest/gfx19/libgenlock.so lib/
+    cp /guest/adreno/lib{EGL,GLESv1_CM,GLESv2}_adreno200.so /guest/adreno/eglsubAndroid.so lib/egl/
+    cp /guest/gfx19/gralloc.msm7x30.so lib/hw/gralloc.rib.so
+    mkdir -p etc/firmware
+    cp /guest/adreno/yamato_p{m4,fp}.fw etc/firmware/
+fi
+cp -R /guest/rib/{lib,ld,touch,panel.xml,wpa_supplicant} rib/
+cp /src/rib-wpa.sh /src/rib-wifi44.sh rib/
+fw=etc/firmware/ath6k/AR6003/hw2.1.1
+mkdir -p $fw etc/wifi
+cp /guest/stock/lib/firmware/ath6k/hw2.1.1/{athwlan,data.patch}.bin $fw/
+cp /guest/ath-ram.bin $fw/bdata.bin
+printf "ctrl_interface=wlan0\nctrl_interface_group=1010\nupdate_config=1\n" >etc/wifi/wpa_supplicant.conf
+printf "<permissions><feature name=\"android.hardware.wifi\" /></permissions>\n" >etc/permissions/android.hardware.wifi.xml
+printf "device.internal = 1\ntouch.deviceType = touchScreen\ntouch.orientationAware = 1\n" >usr/idc/Rib_Panel.idc
+cp /guest/rib-keypad.kl /guest/gpio-keys.kl usr/keylayout/
+cp /guest/rib-keypad.kcm usr/keychars/
+r=/guest/k44/ramdisk
+cp -a $r/{init,init.rc,init.rib.rc,init.environ.rc,default.prop,ueventd.rc,sepolicy,file_contexts,property_contexts,seapp_contexts} rib/root/
+mkdir rib/root/sbin rib/root/data rib/root/cache
+cp -a $r/sbin/{ueventd,healthd} rib/root/sbin/
+test -L rib/root/sbin/ueventd
+chmod -R u+rwX,go+rX .
+rm -f /out/payload
+mksquashfs . /out/payload -noappend -comp gzip -b 131072 -no-xattrs -all-root -no-progress -processors 4 >/dev/null
+'
+ls -l "$out/payload"
