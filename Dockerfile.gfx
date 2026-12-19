@@ -1,0 +1,2 @@
+FROM webos-android:pre3
+RUN apt-get update && apt-get install -y --no-install-recommends g++-arm-linux-gnueabi && rm -rf /var/lib/apt/lists/*

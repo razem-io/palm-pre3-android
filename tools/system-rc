@@ -81,6 +81,15 @@ service ribpath /system/bin/app_process /system/bin RibTone path
     disabled
     oneshot
 
+on property:sys.rib.gpu=1
+    start ribgpu
+
+service ribgpu /system/rib/gpu-test
+    user system
+    group graphics
+    disabled
+    oneshot
+
 on property:sys.rib.check=1
     start ribcheck
 
@@ -92,6 +101,8 @@ service ribcheck /system/bin/app_process /system/bin RibTone check
     oneshot
 '''
 s=s.replace('on post-fs-data\n','''on post-fs-data
+    mkdir /data/rib-gl 0755
+    write /data/rib-gl/egl.cfg "0 0 android"
     mkdir /data/system 0775 system system
     symlink /data/misc/wifi/wlan0 /data/system/wpa_supplicant
 ''').replace('    chmod 0660 /data/misc/wifi/wpa_supplicant.conf','''    mkdir /data/misc/wifi/wlan0 0770 wifi wifi

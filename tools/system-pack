@@ -13,6 +13,7 @@ docker build -t webos-android:rib - <Dockerfile.rib
 tools/rib-adapter
 tools/rib-audio
 tools/rib-app-build
+tools/rib-gfx
 docker build -t webos-android:boot16 - <Dockerfile.boot16
 docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" -v "$PWD/tools:/src:ro" -v "$PWD/$dest:/out" webos-android:boot16 bash -ec '
 mkdir /tree /rootfs
@@ -27,6 +28,13 @@ for f in /guest/cacerts/*.0; do test -e "etc/security/cacerts/${f##*/}" || cp "$
 cp /guest/hal/audio.primary.default.so lib/hw/
 cp /guest/hal/audio.primary.default.so lib/hw/audio.primary.goldfish.so
 mkdir -p etc/firmware
+# Adreno libraries stay unused until egl.cfg names them. Only gpu-test loads them.
+cp /guest/adreno/libgsl.so /guest/adreno/libsc-a2xx.so /guest/gfx/libgenlock.so lib/
+cp /guest/adreno/lib{EGL,GLESv1_CM,GLESv2}_adreno200.so /guest/adreno/eglsubAndroid.so lib/egl/
+cp /guest/gfx/gralloc.msm7x30.so rib/
+cp /guest/adreno/yamato_p{m4,fp}.fw etc/firmware/
+cp /guest/gfx/gpu-test rib/
+chmod 755 rib/gpu-test
 cp -R /guest/stock/lib/firmware/ath6k etc/firmware/
 cp /guest/ath-ram.bin etc/firmware/ath6k/token_bdata.SD32.bin
 # Keep the unmatched stock module out of the image. Only accept rebuilt drivers.
@@ -46,14 +54,18 @@ for app in Launcher2 SettingsProvider SystemUI Settings PackageInstaller LatinIM
     for ext in apk odex; do echo dump /app/$app.$ext app/$app.$ext; done
 done | debugfs -f - /guest/api16/system.img >/dev/null
 test -s app/Launcher2.apk
-printf "0 0 android\n" >lib/egl/egl.cfg
+# The observer fills these two links in /data to switch the renderer.
+rm lib/egl/egl.cfg
+ln -s /data/rib-gl/egl.cfg lib/egl/egl.cfg
+ln -s /data/rib-gl/gralloc.so lib/hw/gralloc.msm7x30.so
 chmod -R u+rwX,go+rX .
 mksquashfs . /out/payload -noappend -comp gzip -b 131072 -no-xattrs -all-root -no-progress -processors 3
 cd /rootfs
 cpio -idmu init ueventd.rc </guest/boot16/root.cpio
 mv init android-init
+printf "/dev/kgsl-3d0 0666 root root\n/dev/genlock 0666 root root\n" >>ueventd.rc
 cp /guest/boot16/test.rc init.rc
-printf "ro.kernel.qemu=1\nqemu.hw.mainkeys=0\nro.kernel.qemu.gles=0\ndalvik.vm.heapsize=48m\ndalvik.vm.heapgrowthlimit=32m\nro.secure=1\nro.debuggable=0\nro.sf.lcd_density=240\nwifi.interface=wlan0\nro.config.nocheckin=yes\n" >default.prop
+printf "ro.kernel.qemu=1\nqemu.hw.mainkeys=0\nro.board.platform=msm7x30\nro.opengles.version=131072\ndalvik.vm.heapsize=48m\ndalvik.vm.heapgrowthlimit=32m\nro.secure=1\nro.debuggable=0\nro.sf.lcd_density=240\nwifi.interface=wlan0\nro.config.nocheckin=yes\n" >default.prop
 tar cf /out/ram.tar android-init init.rc ueventd.rc default.prop
 '
 python3 - <<'PY'

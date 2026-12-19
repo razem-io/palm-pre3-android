@@ -1,0 +1,61 @@
+#!/bin/bash
+# Runs inside the kernel build container. Replaces Palm's 2010 KGSL driver with
+# the one the Xperia 2011 phones used for Android 4.1 on the same 2.6.32.9.
+set -euo pipefail
+semc=$1
+rm -r drivers/gpu/msm
+cp -R "$semc/drivers/gpu/msm" drivers/gpu/msm
+cp "$semc/include/linux/msm_kgsl.h" "$semc/include/linux/genlock.h" include/linux/
+cp "$semc/include/drm/kgsl_drm.h" include/drm/
+cp "$semc/drivers/base/genlock.c" drivers/base/
+# Only webOS uses Palm's GPU cache call behind cacheflush.
+sed -i 's/^#ifdef CONFIG_MSM_KGSL_MMU/#ifdef RIB_WEBOS_CACHE/' arch/arm/kernel/traps.c
+# Flush the caller's own mapping. Palm used the address of the last process
+# that mapped the buffer, which is wrong once two processes share it.
+awk '
+/^static int ashmem_flush_cache_range/ {inside=1}
+inside && /mutex_lock\(&ashmem_mutex\);/ {print "\tstruct vm_area_struct *vma;\n\n\tdown_read(&current->mm->mmap_sem);"}
+inside && /addr = asma->vm_start;/ {
+    print "\taddr = 0;"
+    print "\tfor (vma = current->mm->mmap; vma; vma = vma->vm_next)"
+    print "\t\tif (asma->file && vma->vm_file == asma->file && !vma->vm_pgoff) {"
+    print "\t\t\taddr = vma->vm_start;"
+    print "\t\t\tsize = min_t(unsigned long, PAGE_ALIGN(size), vma->vm_end - addr);"
+    print "\t\t\tbreak;\n\t\t}"
+    next
+}
+inside && /case ASHMEM_CACHE_FLUSH_RANGE:/ {print "\tcase ASHMEM_CACHE_INV_RANGE:"}
+inside && /return 0;/ && done {print "\tup_read(&current->mm->mmap_sem);\n\treturn result;"; inside=0; next}
+inside && /^done:/ {done=1}
+/^	case ASHMEM_CACHE_CLEAN_RANGE:/ && !inside {print "\tcase ASHMEM_CACHE_INV_RANGE:"}
+{print}' mm/ashmem.c >/ashmem.c
+cp /ashmem.c mm/ashmem.c
+sed -i '/define ASHMEM_CACHE_CLEAN_RANGE/a #define ASHMEM_CACHE_INV_RANGE	_IO(__ASHMEMIOC, 13)' include/linux/ashmem.h
+test "$(grep -c 'current->mm->mmap_sem' mm/ashmem.c)" = 2
+cp /gpu-memory.h include/linux/memory_alloc.h
+# This kernel's gen_pool has no aligned variant. 8 KiB units give the same alignment.
+sed -i 's/gen_pool_create(PAGE_SHIFT, -1)/gen_pool_create(KGSL_MMU_ALIGN_SHIFT, -1)/' drivers/gpu/msm/kgsl_mmu.c
+sed -i '/gen_pool_alloc_aligned(pagetable->pool,/{N;s/.*/	memdesc->gpuaddr = gen_pool_alloc(pagetable->pool, memdesc->size);/}' drivers/gpu/msm/kgsl_mmu.c
+grep -q 'gen_pool_create(KGSL_MMU_ALIGN_SHIFT' drivers/gpu/msm/kgsl_mmu.c
+! grep -q gen_pool_alloc_aligned drivers/gpu/msm/kgsl_mmu.c
+sed -i '/^static inline void \*ERR_CAST/i static inline long IS_ERR_OR_NULL(const void *ptr)\n{\n	return !ptr || IS_ERR_VALUE((unsigned long)ptr);\n}\n' include/linux/err.h
+grep -q IS_ERR_OR_NULL include/linux/err.h
+{ echo '#include <linux/wait.h>'; echo '#include <linux/sched.h>'; sed -n '/^#define __wait_io_event_interruptible_timeout/,/while (0)/p' "$semc/include/linux/wait.h"; cat drivers/gpu/msm/adreno.c; } >/adreno.c
+cp /adreno.c drivers/gpu/msm/adreno.c
+echo 'obj-$(CONFIG_GENLOCK) += genlock.o' >>drivers/base/Makefile
+sed -i '$d' drivers/base/Kconfig
+cat >>drivers/base/Kconfig <<'K'
+config GENLOCK
+	bool "Enable a generic cross-process locking mechanism"
+	depends on ANON_INODES
+
+config GENLOCK_MISCDEVICE
+	bool "Enable a misc-device for userspace to access the genlock engine"
+	depends on GENLOCK
+
+endmenu
+K
+# The newer driver allocates its own memory instead of a fixed 2 MiB region.
+patch -p1 --fuzz=0 </gpu-board.patch
+sed -i 's/^# CONFIG_GENLOCK.*//;s/^CONFIG_MSM_KGSL_FORCE_GMEM_SAVE=y//' .config
+printf '%s\n' CONFIG_GENLOCK=y CONFIG_GENLOCK_MISCDEVICE=y CONFIG_MSM_KGSL_GPUMMU=y '# CONFIG_MSM_KGSL_2D is not set' '# CONFIG_MSM_KGSL_DRM is not set' '# CONFIG_MSM_KGSL_MMU_PAGE_FAULT is not set' >>.config

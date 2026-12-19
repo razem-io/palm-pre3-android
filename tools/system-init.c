@@ -269,6 +269,96 @@ static void crash_report(void){
     seen=ftell(f);
     fclose(f);
 }
+/* SurfaceFlinger logs this once the first real screen replaced the animation. */
+static int graphics_ready(void){
+    char line[512];
+    int found=0;
+    unlink("/data/rib-gl-log");
+    run((char *[]){"/system/bin/logcat","-d","-v","brief","-f","/data/rib-gl-log","SurfaceFlinger:I","*:S",NULL});
+    FILE *f=fopen("/data/rib-gl-log","r");
+    while(f && fgets(line,sizeof line,f))found|=!!strstr(line,"Boot is finished");
+    if(f)fclose(f);
+    unlink("/data/rib-gl-log");
+    return found;
+}
+/* Driver messages only: graphics tags from logcat and the kernel ring. */
+static void gpu_log(void){
+    static char log[131072];
+    static const char *tags[]={"Adreno","EGL","gralloc","memalloc","genlock","SurfaceFlinger","OpenGLRenderer","HWComposer","GraphicBuffer","HAL","DEBUG","libc","SurfaceTexture","Watchdog","AndroidRuntime",NULL};
+    char line[512];
+    int shown=0;
+    unlink("/data/rib-gl-log");
+    run((char *[]){"/system/bin/logcat","-d","-v","brief","-f","/data/rib-gl-log",NULL});
+    FILE *f=fopen("/data/rib-gl-log","r");
+    while(f && shown<110 && fgets(line,sizeof line,f)){
+        char *end=strchr(line,'(');
+        if(!end)continue;
+        *end=0;
+        int keep=0;
+        for(int i=0;tags[i];i++)keep|=!!strstr(line,tags[i]);
+        /* Information lines only from the crash dumper and these two. */
+        if(strchr("VDI",line[0]) && !strstr(line,"DEBUG") && !strstr(end+1,"Boot is") && !strstr(end+1,"renderer"))keep=0;
+        *end='(';
+        line[strcspn(line,"\r\n")]=0;
+        if(keep){printf("PRE3_GL_LOG %.200s\n",line);shown++;}
+    }
+    if(f)fclose(f);
+    unlink("/data/rib-gl-log");
+    int n=klogctl(3,log,sizeof log-1);
+    if(n<=0)return;
+    log[n]=0;
+    for(char *p=strtok(log,"\n");p;p=strtok(NULL,"\n"))
+        if(strstr(p,"kgsl") || strstr(p,"adreno") || strstr(p,"genlock") || strstr(p,"ashmem"))printf("PRE3_GPU_LOG %.200s\n",p);
+}
+/* Run the offscreen Adreno test once and forward each stage as it happens. */
+static void gpu_test(void){
+    char line[256];
+    int fd=open("/data/rib-gpu",O_CREAT|O_EXCL|O_WRONLY,0666);
+    if(fd<0){puts("PRE3_GPU already run");return;}
+    fchmod(fd,0666);
+    close(fd);
+    run((char *[]){"/system/bin/setprop","sys.rib.gpu","1",NULL});
+    FILE *f=fopen("/data/rib-gpu","r");
+    if(!f)return;
+    for(int i=0,done=0;i<450 && !done;i++){
+        clearerr(f);
+        while(fgets(line,sizeof line,f)){
+            printf("PRE3_GPU %s",line);
+            if(!strncmp(line,"ok=",3))done=1;
+        }
+        usleep(100000);
+    }
+    fclose(f);
+    gpu_log();
+}
+/* Restart SurfaceFlinger on the Adreno driver, or back on Android's software
+ * renderer. Both choices live in RAM and last until the next start. */
+static void renderer(int gpu){
+    mkdir("/data/rib-gl",0755);
+    chmod("/data/rib-gl",0755);
+    FILE *f=fopen("/data/rib-gl/egl.cfg","w");
+    if(!f)return;
+    fputs(gpu?"0 1 adreno200\n":"0 0 android\n",f);
+    fclose(f);
+    chmod("/data/rib-gl/egl.cfg",0644);
+    unlink("/data/rib-gl/gralloc.so");
+    if(gpu){
+        if(symlink("/system/rib/gralloc.msm7x30.so","/data/rib-gl/gralloc.so"))return;
+        run((char *[]){"/system/bin/setprop","ro.kernel.qemu.gles","1",NULL});
+    }
+    run((char *[]){"/system/bin/logcat","-c",NULL});
+    /* ctl.restart skips the onrestart hooks. The old system server would keep
+     * its connection to the dead SurfaceFlinger and freeze the whole screen. */
+    run((char *[]){"/system/bin/setprop","ctl.restart","surfaceflinger",NULL});
+    run((char *[]){"/system/bin/setprop","ctl.restart","zygote",NULL});
+    int ready=0,waited=0;
+    /* One renewal covers this bounded wait, the safety reboot stays armed. */
+    kill(boot_guard,SIGUSR1);kill(system_guard,SIGUSR1);
+    for(;waited<40 && !ready;waited++){sleep(1);ready=graphics_ready();}
+    if(ready)sleep(3);
+    printf("PRE3_GL renderer=%s ready=%d seconds=%d\n",gpu?"adreno":"software",ready,waited);
+    gpu_log();
+}
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
@@ -337,6 +427,10 @@ static void observe(void){
                 if(c=='T')exercise_input(1,1);
                 if(c=='C')set_clock();
                 if(c=='P')silent_path();
+                if(c=='G')gpu_test();
+                if(c=='E')renderer(1);
+                if(c=='S')renderer(0);
+                if(c=='L')gpu_log();
                 if(c=='M'){mixer_probe();check_audio_controls();}
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
                     radio=1;
@@ -372,6 +466,22 @@ static void observe(void){
     }
     restart();
 }
+/* Start on the Adreno driver when the kernel found the chip. Without it, as in
+ * the emulator, init.rc keeps the software renderer. Runs before Android. */
+static void choose_renderer(void){
+    int gpu=!access("/sys/class/kgsl/kgsl-3d0",F_OK);
+    if(gpu){
+        FILE *rc=fopen("/init.rc","a"),*prop=fopen("/default.prop","a");
+        if(!rc||!prop){perror("PRE3_GL");if(rc)fclose(rc);if(prop)fclose(prop);return;}
+        fputs("\non post-fs-data\n"
+              "    write /data/rib-gl/egl.cfg \"0 1 adreno200\"\n"
+              "    chmod 0644 /data/rib-gl/egl.cfg\n"
+              "    symlink /system/rib/gralloc.msm7x30.so /data/rib-gl/gralloc.so\n",rc);
+        fputs("\nro.kernel.qemu.gles=1\n",prop);
+        fclose(rc);fclose(prop);
+    }
+    printf("PRE3_GL default=%s\n",gpu?"adreno":"software");
+}
 int main(void){
     boot_guard=timer(280);
     if(mount("proc","/proc","proc",0,NULL)||mount("sysfs","/sys","sysfs",0,NULL))restart();
@@ -380,6 +490,7 @@ int main(void){
     if(rc){printf("PRE3_RX_ERROR %d\n",rc);sleep(1);restart();}
     system_guard=timer(110);
     fcntl(1,F_SETFL,0);
+    choose_renderer();
     mknod("/dev/loop0",S_IFBLK|0600,makedev(7,0));
     int f=open("/payload",O_RDONLY),loop=open("/dev/loop0",O_RDONLY);
     if(f<0||loop<0||ioctl(loop,LOOP_SET_FD,f)||mount("/dev/loop0","/system","squashfs",MS_RDONLY|MS_NODEV,NULL)

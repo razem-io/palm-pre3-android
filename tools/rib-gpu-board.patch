@@ -1,0 +1,137 @@
+--- a/arch/arm/mach-msm/board-rib.c	2026-12-18 22:06:24
++++ b/arch/arm/mach-msm/board-rib.c	2026-12-18 22:06:24
+@@ -3357,66 +3357,65 @@
+        .dev = { .platform_data = &android_pmem_audio_pdata },
+ };
+ 
+-static struct kgsl_platform_data kgsl_pdata = {
+-#ifdef CONFIG_MSM_NPA_SYSTEM_BUS
+-	/* NPA Flow IDs */
+-	.high_axi_3d = MSM_AXI_FLOW_3D_GPU_HIGH,
+-	.high_axi_2d = MSM_AXI_FLOW_2D_GPU_HIGH,
+-#else
+-	/* AXI rates in KHz */
+-	.high_axi_3d = 192000,
+-	.high_axi_2d = 192000,
+-#endif
+-	.max_grp2d_freq = 0,
+-	.min_grp2d_freq = 0,
+-	.set_grp2d_async = NULL, /* HW workaround, run Z180 SYNC @ 192 MHZ */
+-	.max_grp3d_freq = 245760000,
+-	.min_grp3d_freq = 192 * 1000*1000,
+-	.set_grp3d_async = set_grp3d_async,
+-	.imem_clk_name = "imem_clk",
+-	.grp3d_clk_name = "grp_clk",
+-};
+-
+-static struct resource kgsl_resources[] = {
++static struct resource kgsl_3d0_resources[] = {
+ 	{
+-		.name = "kgsl_reg_memory",
++		.name  = KGSL_3D0_REG_MEMORY,
+ 		.start = 0xA3500000, /* 3D GRP address */
+ 		.end = 0xA351ffff,
+-		.flags = IORESOURCE_MEM,
+-	},
+-	{
+-		.name   = "kgsl_phys_memory",
+-		.start = 0,
+-		.end = 0,
+ 		.flags = IORESOURCE_MEM,
+ 	},
+ 	{
+-		.name = "kgsl_yamato_irq",
++		.name = KGSL_3D0_IRQ,
+ 		.start = INT_GRP_3D,
+ 		.end = INT_GRP_3D,
+ 		.flags = IORESOURCE_IRQ,
+ 	},
+-	{
+-		.name = "kgsl_g12_reg_memory",
+-		.start = 0xA3900000, /* Z180 base address */
+-		.end = 0xA3900FFF,
+-		.flags = IORESOURCE_MEM,
++};
++
++static struct kgsl_device_platform_data kgsl_3d0_pdata = {
++	.pwr_data = {
++		.pwrlevel = {
++			{
++				.gpu_freq = 245760000,
++				.bus_freq = 192000000,
++				.io_fraction = 0,
++			},
++			{
++				.gpu_freq = 192000000,
++				.bus_freq = 152000000,
++				.io_fraction = 33,
++			},
++			{
++				.gpu_freq = 192000000,
++				.bus_freq = 0,
++				.io_fraction = 100,
++			},
++		},
++		.init_level = 0,
++		.num_levels = 3,
++		.set_grp_async = set_grp3d_async,
++		.idle_timeout = HZ/20,
++		.nap_allowed = true,
+ 	},
+-	{
+-		.name  = "kgsl_g12_irq",
+-		.start = INT_GRP_2D,
+-		.end = INT_GRP_2D,
+-		.flags = IORESOURCE_IRQ,
++	.clk = {
++		.name = {
++			.clk = "grp_clk",
++			.pclk = "grp_pclk",
++		},
++	},
++	.imem_clk_name = {
++		.clk = "imem_clk",
++		.pclk = NULL,
+ 	},
+ };
+ 
+-static struct platform_device msm_device_kgsl = {
+-	.name = "kgsl",
+-	.id = -1,
+-	.num_resources = ARRAY_SIZE(kgsl_resources),
+-	.resource = kgsl_resources,
++static struct platform_device msm_kgsl_3d0 = {
++	.name = "kgsl-3d0",
++	.id = 0,
++	.num_resources = ARRAY_SIZE(kgsl_3d0_resources),
++	.resource = kgsl_3d0_resources,
+ 	.dev = {
+-		.platform_data = &kgsl_pdata,
++		.platform_data = &kgsl_3d0_pdata,
+ 	},
+ };
+ 
+@@ -3516,7 +3515,7 @@
+ 	&msm_device_adspdec,
+ 	&qup_device_i2c,
+ 
+-	&msm_device_kgsl,
++	&msm_kgsl_3d0,
+ 	&msm_device_vidc_720p,
+ #if defined(CONFIG_TOUCHSCREEN_CY8CTMA300) \
+     || defined(CONFIG_TOUCHSCREEN_CY8CTMA300_MODULE)
+@@ -4272,14 +4271,6 @@
+     }
+ #endif
+ 
+-    size = gpu_phys_size;
+-    if (size) {
+-        addr = alloc_bootmem(size);
+-        kgsl_resources[1].start = __pa(addr);
+-        kgsl_resources[1].end = kgsl_resources[1].start + size - 1;
+-        pr_info("allocating %lu bytes at %p (%lx physical) for "
+-            "KGSL\n", size, addr, __pa(addr));
+-    }
+ #endif
+ 
+ 
