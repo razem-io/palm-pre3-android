@@ -13,6 +13,7 @@ palm() { git -C sources/pre3-kernel show "HEAD:$1" > "$out/palm/$(basename "$1")
 palm drivers/input/touchscreen/cy8ctma300.c
 palm include/linux/cy8ctma300.h
 palm include/linux/hsuart.h
+palm arch/arm/mach-msm/scorpion_arch_init.S
 commit=$(awk '$1=="kernel34"{print $3}' pre3-kernel34.lock)
 docker run --rm --network none -v rib-k34:/src webos-android:pre3 sh -c 'cat /src/.rib-commit 2>/dev/null || true' > "$out/.have"
 if [[ $(cat "$out/.have") != "$commit" ]]; then
@@ -48,7 +49,9 @@ bash /rib34/patch-usb
 bash /rib34/patch-sound
 bash /rib34/patch-power
 bash /rib34/patch-light
+bash /rib34/patch-sleep
 bash /rib34/patch-klog
+bash /rib34/patch-pmtest
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib34/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 cp arch/arm/configs/nAa_anzu_defconfig .config

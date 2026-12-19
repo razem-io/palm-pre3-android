@@ -1,0 +1,52 @@
+#!/bin/bash
+# Inside the 3.4 tree: what keeps the Pre 3 from sleeping or waking up.
+# The same faults as in Palm's kernel, see tools/pre3-kernel.
+set -euo pipefail
+# The framebuffer driver switches the display link itself. With a second
+# handler the link is already up and the panel never gets its start commands.
+f=drivers/video/msm/mddi.c
+sed -i '/register_early_suspend(&mfd->mddi_early_suspend);/d' $f
+! grep -q 'register_early_suspend' $f
+# The Wi-Fi driver talks to its chip while going to sleep. Those answers are
+# handled before the bus stops, so they must not cancel the sleep.
+f=drivers/mmc/host/msm_sdcc.c
+sed -i 's/if (rc && wake_lock_active(&host->sdio_suspend_wlock))/if (wake_lock_active(\&host->sdio_suspend_wlock))/' $f
+test "$(grep -c 'if (wake_lock_active(&host->sdio_suspend_wlock))' $f)" = 1
+# When the Wi-Fi chip speaks up before its driver is back from sleep, the driver
+# takes another lock. It only exists on phones with a separate wake-up line for
+# the chip; here the kernel crashed. Always set it up, and always let go of it.
+if ! grep -q 'rib: lock for every host' $f; then
+perl -0pi -e '
+$a = s/\tif \(plat->sdiowakeup_irq\) \{\n(\t\twake_lock_init\(&host->sdio_wlock, WAKE_LOCK_SUSPEND,\n\t\t\t\tmmc_hostname\(mmc\)\);\n)/\t\/* rib: lock for every host *\/\n\twake_lock_init(&host->sdio_wlock, WAKE_LOCK_SUSPEND,\n\t\t\tmmc_hostname(mmc));\n\tif (plat->sdiowakeup_irq) {\n/;
+$b = s/\tif \(host->plat->mpm_sdiowakeup_int\) \{\n\t\twake_lock_init\(&host->sdio_wlock, WAKE_LOCK_SUSPEND,\n\t\t\t\tmmc_hostname\(mmc\)\);\n\t\}\n\n//;
+$c = s/( pio_irq_free:\n)\tif \(plat->sdiowakeup_irq\)\n\t\twake_lock_destroy/$1\twake_lock_destroy/;
+$d = s/\tif \(plat->sdiowakeup_irq\) \{\n\t\twake_lock_destroy\(&host->sdio_wlock\);\n/\twake_lock_destroy(&host->sdio_wlock);\n\tif (plat->sdiowakeup_irq) {\n/;
+$e = s/\t\t\tif \(\(host->plat->mpm_sdiowakeup_int \|\|\n\t\t\t\t\thost->plat->sdiowakeup_irq\) &&\n\t\t\t\t\twake_lock_active\(&host->sdio_wlock\)\)/\t\t\tif (wake_lock_active(&host->sdio_wlock))/;
+die "sdio lock $a $b $c $d $e" unless $a == 1 && $b == 1 && $c == 1 && $d == 1 && $e == 1;
+' $f
+fi
+# The Wi-Fi chip has a supply of its own and stays on in sleep. Looking for it
+# like for a new card fails afterwards.
+f=drivers/mmc/core/sdio.c
+sed -i '/No need to reinitialize powered-resumed nonremovable/,/mmc_card_keep_power/s/if (mmc_card_is_removable(host) || !mmc_card_keep_power(host))/if (!mmc_card_keep_power(host))/' $f
+test "$(grep -c 'if (!mmc_card_keep_power(host)) {' $f)" = 1
+# Palm's boot code does not set up the processor again after sleep, Palm's kernel
+# does: caches, branch prediction and the cache timing from the chip's fuses.
+# This does the same. Whether the phone wakes up without it is not tested.
+d=arch/arm/mach-msm
+cmp -s /out/palm/scorpion_arch_init.S $d/scorpion_arch_init.S || cp /out/palm/scorpion_arch_init.S $d/
+grep -q scorpion_arch_init $d/Makefile || echo 'obj-$(CONFIG_MACH_RIB) += scorpion_arch_init.o' >> $d/Makefile
+f=$d/idle-v7.S
+if ! grep -q __cpu_early_init $f; then
+    perl -0pi -e '
+$a = s/(ENTRY\(msm_pm_collapse_exit\)\n)/${1}#ifdef CONFIG_MACH_RIB\n\tbl\t__cpu_early_init\n#endif\n/;
+$b = s/(ENTRY\(msm_pm_collapse_exit\).*?)(\tmov     r0, #1\n\tbx      lr\n)/${1}#ifdef CONFIG_MACH_RIB\n\tstmfd\tsp!, {lr}\n\tbl\tv7_flush_kern_cache_all\n\tldmfd\tsp!, {lr}\n#endif\n$2/s;
+die "wake up" unless $a == 1 && $b == 1;
+' $f
+fi
+# Linux 3.4 fills gaps in its address space with reserved areas that look like
+# mappings of address 0. Whoever maps the real address 0, where the processor
+# starts after sleep, got such an empty area and crashed.
+f=arch/arm/mm/ioremap.c
+grep -q '!area->phys_addr' $f || sed -i 's/^\t\tif (!(area->flags & VM_ARM_STATIC_MAPPING))$/\t\tif (!(area->flags \& VM_ARM_STATIC_MAPPING) || !area->phys_addr)/' $f
+test "$(grep -c 'VM_ARM_STATIC_MAPPING) || !area->phys_addr)' $f)" = 1

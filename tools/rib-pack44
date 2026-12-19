@@ -40,7 +40,7 @@ on fs
     mount tmpfs tmpfs /cache mode=0770,uid=1000,gid=2001
 
 on boot
-    # Sleep is untested on this kernel.
+    # The host wants to talk to the phone. "nap" lets go of this lock.
     write /sys/power/wake_lock rib-test
     chmod 0666 /dev/kgsl-3d0
     chmod 0666 /dev/genlock

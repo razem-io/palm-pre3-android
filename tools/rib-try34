@@ -7,7 +7,7 @@ system then comes up as usual.
 
 With --android FILE it sends the Android system from out/pre3/k44/payload and
 then follows the lines in FILE: "ready" waits until Android has started, "sleep
-N", "screen NAME" saves a picture, "run COMMAND", "tap X Y" (artificial finger)
+N", "screen NAME" saves a picture, "run COMMAND", "tap X Y" (artificial finger), "nap N" (sleep N seconds, without USB)
 and "test ..." as in rib34/rib_test.c. Results are in out/pre3/k44. Android
 restarts after the last line; with "follow" as the last line it stays up and
 takes further lines as they are added to FILE, until "end"."""
@@ -62,12 +62,13 @@ def session(fd,steps):
     # The Mac drops data if nobody collects it at once.
     inbox=queue.Queue()
     def collect():
+        line,box=fd,inbox
         while True:
             try:
-                if not select.select([fd],[],[],1)[0]: continue
-                got=os.read(fd,65536)
+                if not select.select([line],[],[],1)[0]: continue
+                got=os.read(line,65536)
             except (OSError,ValueError): got=b''
-            inbox.put(got)
+            box.put(got)
             if not got: return
     threading.Thread(target=collect,daemon=True).start()
     def put(data):
@@ -143,6 +144,24 @@ def session(fd,steps):
                     def part(kind,body): return struct.pack('>I',len(body))+kind+body+struct.pack('>I',zlib.crc32(kind+body))
                     (home/(rest+'.png')).write_bytes(b'\x89PNG\r\n\x1a\n'+part(b'IHDR',struct.pack('>2I5B',w,h,8,2,0,0,0))
                         +part(b'IDAT',zlib.compress(bytes(rows)))+part(b'IEND',b''))
+            elif word=='nap':
+                # The phone drops the USB connection, sleeps and comes back.
+                put(step.encode()+b'\n')
+                ok=bool(until(lambda n,d:n=='line' and d.startswith(b'RIB34_NAP'),20))
+                end=time.monotonic()+int(rest)+150
+                while ports()-before and time.monotonic()<end: time.sleep(.2)
+                while not ports()-before and time.monotonic()<end: time.sleep(.5)
+                time.sleep(1)
+                if not ports()-before: raise TimeoutError('the phone did not come back from sleep')
+                os.close(fd)
+                fd=os.open(min(ports()-before),os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK);tty.setraw(fd)
+                buf.clear();need=0
+                inbox=queue.Queue()
+                threading.Thread(target=collect,daemon=True).start()
+                put(b'\nrun cat /data/rib-nap\n')
+                data=until(lambda n,d:n=='output',45)
+                ok=ok and data is not None
+                print((data or b'no report').decode('utf8','replace'),flush=True)
             elif word=='run':
                 put(step.encode()+b'\n')
                 data=until(lambda n,d:n=='output',45)

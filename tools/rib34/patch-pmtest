@@ -1,0 +1,50 @@
+#!/bin/bash
+# Inside the 3.4 tree: waking up without having slept (see rib_pmtest.c).
+set -euo pipefail
+d=arch/arm/mach-msm
+cmp -s /rib34/rib_pmtest.c $d/rib_pmtest.c || cp /rib34/rib_pmtest.c $d/
+grep -q rib_pmtest $d/Makefile || echo 'obj-$(CONFIG_MACH_RIB) += rib_pmtest.o' >> $d/Makefile
+f=$d/idle-v7.S
+if ! grep -q rib_pm_test $f; then
+    perl -0pi -e '
+$a = s/(\tSET_SMP_COHERENCY OFF\n)(\twfi\n)/$1#ifdef CONFIG_MACH_RIB
+	ldr	r0, =rib_pm_test
+	ldr	r0, [r0]
+	cmp	r0, #1
+	bne	rib_really_sleep
+	ldr	r0, =msm_pm_pc_pgd		\/* maps this code at its real address *\/
+	ldr	r0, [r0]
+	mrc	p15, 0, r1, c2, c0, 0
+	and	r1, r1, #0x7f
+	orr	r0, r0, r1
+	mcr	p15, 0, r0, c2, c0, 0
+	isb
+	mov	r1, #0
+	mcr	p15, 0, r1, c8, c7, 0
+	dsb
+	isb
+	adr	r0, rib_real_address
+	sub	r0, r0, #CONFIG_PAGE_OFFSET
+	add	r0, r0, #CONFIG_PHYS_OFFSET
+	mov	pc, r0
+rib_real_address:
+	mrc	p15, 0, r0, c1, c0, 0
+	bic	r0, r0, #1
+	mcr	p15, 0, r0, c1, c0, 0
+	isb
+	b	msm_pm_collapse_exit
+	.ltorg
+rib_really_sleep:
+#endif
+$2/;
+$b = s/(\t\.data\n)/$1\n\t.globl rib_pm_test\nrib_pm_test:\n\t.long 0x0\n/;
+die "soft wake" unless $a == 1 && $b == 1;
+' $f
+fi
+if ! grep -q rib_pm_test $d/pm2.c; then
+    perl -0pi -e '
+$a = s/(static void msm_pm_config_hw_before_power_down\(void\)\n\{\n)/extern u32 rib_pm_test;\n\n$1\tif (rib_pm_test == 2)\n\t\treturn;\n/;
+die "dry run" unless $a == 1;
+' $d/pm2.c
+fi
+grep -q 'rib_pm_test == 2' $d/pm2.c

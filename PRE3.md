@@ -381,7 +381,7 @@ Das Image kann nicht auf den internen Speicher schreiben: `tools/rib34/mmc-lock.
 
 Erster Start am 19.12.2026 mit Image `392b6d0a5958a36cfa36fe9a9c717b953e4f29e46beb32127c162d1a125564f8`: Linux 3.4.82 meldete sich über USB. 458 MB Arbeitsspeicher, Modemverbindung, Takt- und Spannungssteuerung, Modemuhr und USB mit 480 Mbit/s arbeiten. Das Telefon kehrte selbst ins installierte Android zurück.
 
-Unterschiede zur Xperia-Platine: Der gemeinsame Speicher mit dem Modem liegt bei 0x0FF00000 statt 0x00100000. Die Speicherliste kommt von bootie. Palms Modem kennt den festen Speichertakt (Uhr 111) nicht, daran scheiterte zuerst die DMA-Einheit; der Kernel übergeht diese Anforderung jetzt. Der Ruhezustand ist noch abgeschaltet.
+Unterschiede zur Xperia-Platine: Der gemeinsame Speicher mit dem Modem liegt bei 0x0FF00000 statt 0x00100000. Die Speicherliste kommt von bootie. Palms Modem kennt den festen Speichertakt (Uhr 111) nicht, daran scheiterte zuerst die DMA-Einheit; der Kernel übergeht diese Anforderung jetzt.
 
 Interner Speicher am 19.12.2026 mit Image `b54b3d074345de79adea4b0f8c5819982dec01a41ae4c0f534406e719c19c76f`: Alle 84525056 Bytes des installierten Systems stimmen mit der Prüfsumme überein, gelesen mit 36 MB/s. Öffnen zum Schreiben und ein unbenutzter Befehl wurden abgelehnt.
 
@@ -406,7 +406,7 @@ Images über 4,1 MB lehnt `rib-try34` ab: Eines mit 6,7 MB hängte bootie auf, b
 
 `tools/rib-pack44` baut aus dem Android-4.4.2-Image des SDK ein Paket für den Pre 3 (`out/pre3/k44/payload`). Vorher nötig: `tools/rib-gfx 19`, `tools/rib-adapter` und `tools/rib-kernel34`. `tools/rib-try34 SHA256 --android DATEI` startet den Kernel und schickt das Paket über USB, 122 MB in 26 Sekunden. Android ist weitere 42 Sekunden später bereit. Auf dem Telefon wird nichts gespeichert.
 
-In DATEI steht ein Schritt pro Zeile: `ready`, `sleep N`, `run BEFEHL`, `tap X Y` (künstlicher Finger) und `screen NAME` (Bild aus dem Bildspeicher). Nach `follow` bleibt Android an und führt Zeilen aus, die später dazukommen, bis `end`. Protokolle und Bilder liegen in `out/pre3/k44`. Sie können Namen und Adressen von WLAN-Netzen enthalten und bleiben lokal. Android 4.4 kennt weder `wc`, `tail`, `head` noch `sed`.
+In DATEI steht ein Schritt pro Zeile: `ready`, `sleep N` (warten), `nap N` (Telefon schläft N Sekunden), `run BEFEHL`, `tap X Y` (künstlicher Finger) und `screen NAME` (Bild aus dem Bildspeicher). Nach `follow` bleibt Android an und führt Zeilen aus, die später dazukommen, bis `end`. Protokolle und Bilder liegen in `out/pre3/k44`. Sie können Namen und Adressen von WLAN-Netzen enthalten und bleiben lokal. Android 4.4 kennt weder `wc`, `tail`, `head` noch `sed`.
 
 Lauf am 19.12.2026 mit Image `af6d7e5b4072b9090f163520e65d9ecf6a7c45eda62e066244f928e1b3d5d512`: Launcher, Einstellungen, Rechner, App-Wechsel und Browser laufen. Der Browser startet in 2,8 Sekunden, die WLAN-Einstellungen zeigen nach einer Sekunde elf gesicherte Netze. Keine Abstürze, keine abgelehnten Grafikpuffer. Eine WLAN-Verbindung ist noch nicht geprüft, weil auf dem Telefon kein Netz gespeichert ist. Ein im installierten Android gespeichertes Netz wird beim Start übernommen.
 
@@ -439,6 +439,27 @@ Die Spannung begrenzt der Leistungschip auf 4,2 V, den USB-Strom der SMB339 auf 
 
 Geprüft am 19.12.2026: `tools/test-rib-charge.c` spielt 382 Fälle auf dem Mac durch, auch eine ganze Ladung. Auf dem Telefon flossen nach der Freigabe rund 235 mA bei 32 °C, der gezählte Inhalt stieg in einer Minute von 600 auf 620 mAh. `echo 0 > /sys/module/rib_power/parameters/charging` schaltet das Laden ab. Nicht geprüft: eine Ladung bis voll, Netzteil (lädt ebenfalls nur mit 550 mA), Abziehen des Kabels, Kälte und Hitze am echten Akku.
 
+#### Schlafmodus in 3.4
+
+`nap N` trennt USB, schaltet das Laden ab, drückt die Einschalttaste und lässt das Modem nach N Sekunden wecken. Danach verbindet sich das Telefon wieder und schickt seinen Bericht (`/data/rib-nap`). `nap 0` probt nur: Alle Stufen laufen durch, aber der Prozessor bleibt an. `echo 1 > /sys/module/rib_pmtest/parameters/wake` durchläuft allein den Aufwachcode, USB bleibt dabei verbunden.
+
+Was den Schlaf verhinderte (`tools/rib34/patch-sleep`):
+
+- Nach dem Schlaf startet der Prozessor an der echten Adresse 0. Linux 3.4 legt Platzhalter an, die wie eine Einblendung dieser Adresse aussehen. Der Kernel schrieb das Sprungziel deshalb ins Leere und stürzte ab, während das Display schon aus war.
+- Meldet sich der WLAN-Chip, bevor sein Treiber wieder wach ist, setzt der Treiber eine Schlafsperre. Die gibt es sonst nur bei Telefonen mit eigener Weckleitung für das WLAN. Ohne sie startete das Telefon beim Aufwachen neu, aber nicht jedes Mal.
+- Der WLAN-Chip behält im Schlaf seinen Strom. Der Kernel suchte ihn danach trotzdem wie eine neue Karte und fand ihn nicht.
+- Die Displayverbindung wurde wie in Palms Kernel doppelt eingeschaltet.
+
+Der Kernel richtet den Prozessor nach dem Schlaf außerdem so ein wie Palms Kernel. Ob es ohne das ginge, ist nicht geprüft.
+
+Geprüft am 19.12.2026 mit Image `91c2d78db9a7950727bf21efd717474b0b51b89d46e0b00cba08f9af4c1316ae`: 14 Läufe von 10 bis 30 Sekunden hintereinander, ohne Absturz. Die neue WLAN-Sperre wurde in den ersten acht neunmal gebraucht. Das Display geht 0,1 Sekunden nach dem Tastendruck an. In sechs gemessenen Läufen antwortete der Router nach höchstens rund sieben Sekunden wieder.
+
+Offen: Nach drei der ersten acht Läufe kam auf die WLAN-Prüfung innerhalb einer Minute keine Antwort, danach ging es von selbst wieder. Der Grund ist unbekannt. Beim Aufwachen meldet der Kernel `rib: touch supply failed`. Nicht geprüft sind ein echter Finger nach dem Aufwachen, Wecken durch Tastatur oder Wecker, lange Schlafzeiten und der Verbrauch.
+
+#### Protokoll nach einem Absturz
+
+Palms Startprogramm reserviert Speicher für vier Protokolle und nimmt bei jedem Start das nächste. `rib_klog.c` schreibt alle Kernelmeldungen hinein, auch während des Einschlafens. Nach einem selbst ausgelösten Neustart stehen sie in `/sys/kernel/debug/rib_klog`. Der Neustart mit Einschalttaste und Lautlosschalter löscht sie. Das Protokoll enthält die Gerätekennung `nduid`, sie darf nicht weitergegeben werden.
+
 #### Ton
 
 Der Ton läuft vom Android-Mischer über den Signalprozessor (DSP) zum Codec Wolfson WM8958. `tools/rib34/rib_sound.c` meldet die Geräte an, `rib_card.h` gibt dem Codec seinen Takt, `patch-sound` ändert die Treiber und `tools/rib-audio.c` ist das Tonmodul für Android.
@@ -470,7 +491,8 @@ Fallen:
 | WLAN | ath6kl läuft; am 19.12.2026 mit dem gespeicherten Netz verbunden, kein Paketverlust (4 Pings zum Router, 3 ins Internet), Browser lädt eine HTTPS-Seite |
 | Tastatur, PM8058 | läuft, alle 35 Tasten ohne Finger geprüft |
 | Display nt35560 | läuft mit 60 Bildern pro Sekunde, Testbild am Telefon bestätigt |
-| Displaylicht LM3528 | Palms Treiber läuft auf der festen Helligkeit 40 |
+| Displaylicht LM3528 | Palms Treiber läuft, geht zum Schlafen aus und danach wieder an |
+| Schlafmodus | läuft, das WLAN kommt danach zurück; Touch nach dem Aufwachen und Verbrauch nicht geprüft |
 | Tastenlicht LM8502 | eigener kurzer Treiber `rib_keylight.c`: leuchtet beim Öffnen des Schiebers und beim Tippen, geht nach 10 Sekunden aus. Mit künstlichem Tastendruck am 19.12.2026 geprüft |
 | Helligkeit | Android 4.4 regelt die Beleuchtung über `lights.rib.so`; fünf Stufen von 8 bis 100 Prozent geprüft |
 | Touch | eigener kleiner Empfänger statt Palms serieller Treiber, mit nachgebildetem Finger geprüft |

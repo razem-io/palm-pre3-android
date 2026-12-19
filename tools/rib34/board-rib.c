@@ -111,8 +111,23 @@ static struct msm_hsusb_gadget_platform_data rib_gadget = {
 	.is_phy_status_timer_on = 1,
 };
 
-/* First stage: the CPU only waits for interrupts, it is never switched off. */
+/* Palm's values. In sleep the modem switches the CPU off. While Android runs,
+ * the CPU only waits; idle_enabled in /sys/module/pm2/modes allows more. */
 static struct msm_pm_platform_data rib_pm[MSM_PM_SLEEP_MODE_NR] = {
+	[MSM_PM_MODE(0, MSM_PM_SLEEP_MODE_POWER_COLLAPSE)] = {
+		.idle_supported = 1,
+		.suspend_supported = 1,
+		.suspend_enabled = 1,
+		.latency = 8594,
+		.residency = 23740,
+	},
+	[MSM_PM_MODE(0, MSM_PM_SLEEP_MODE_POWER_COLLAPSE_NO_XO_SHUTDOWN)] = {
+		.idle_supported = 1,
+		.suspend_supported = 1,
+		.suspend_enabled = 1,
+		.latency = 4594,
+		.residency = 23740,
+	},
 	[MSM_PM_MODE(0, MSM_PM_SLEEP_MODE_WAIT_FOR_INTERRUPT)] = {
 		.idle_supported = 1,
 		.suspend_supported = 1,
@@ -121,6 +136,13 @@ static struct msm_pm_platform_data rib_pm[MSM_PM_SLEEP_MODE_NR] = {
 		.latency = 2,
 		.residency = 0,
 	},
+};
+
+/* After sleep the CPU starts at address 0. The Xperia phones find the start of
+ * the kernel there, here it lies 2 MiB higher. */
+static struct msm_pm_boot_platform_data rib_pm_boot __initdata = {
+	.mode	= MSM_PM_BOOT_CONFIG_RESET_VECTOR_PHYS,
+	.p_addr	= 0,
 };
 
 static struct msm_spm_platform_data rib_spm __initdata = {
@@ -541,6 +563,8 @@ static void __init rib_init(void)
 	msm_device_otg.dev.platform_data = &rib_otg;
 	msm_device_gadget_peripheral.dev.platform_data = &rib_gadget;
 	msm_pm_set_platform_data(rib_pm, ARRAY_SIZE(rib_pm));
+	if (msm_pm_boot_init(&rib_pm_boot))
+		pr_err("rib: no way back from sleep\n");
 	msm_pm_register_irqs();
 	qup_device_i2c.dev.platform_data = &rib_qup;
 	i2c_register_board_info(4, rib_qup_devices,

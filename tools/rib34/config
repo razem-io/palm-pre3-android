@@ -147,3 +147,5 @@ SND_USB=n
 SND_SOC=y
 SND_MSM7KV2_SOC=y
 SND_SOC_WM8994=y
+# Going to sleep step by step, see nap.h
+PM_DEBUG=y

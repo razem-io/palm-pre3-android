@@ -145,6 +145,7 @@ static void screen(int fd){
     }
     if(d>=0)close(d);
 }
+#include "nap.h"
 /* Commands from the host, one per line. */
 static void host(int fd,char *s){
     int a,b;
@@ -182,7 +183,8 @@ static void observe(int fd){
             while((e=strchr(in,'\n'))){
                 *e=0;
                 command("alive 120");
-                host(fd,in);
+                if(!strncmp(in,"nap",3)){line(fd,"RIB34_NAP\n");fd=nap(fd,atoi(in+3));}
+                else host(fd,in);
                 have-=e+1-in;
                 memmove(in,e+1,have+1);
             }
