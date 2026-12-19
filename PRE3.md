@@ -395,7 +395,7 @@ Zwei Fallen: Sonys Kernel vergrößert die Befehlspakete zum Display, den Speich
 | Grafikchip | Treiber vorhanden |
 | WLAN | ath6kl vorhanden, Eignung für den AR6003 am Pre 3 ungeprüft |
 | Tastatur, PM8058 | Treiber vorhanden, Tastenbelegung zu übertragen |
-| Display nt35560 | läuft mit 60 Bildern pro Sekunde, Bild noch nicht mit den Augen geprüft |
+| Display nt35560 | läuft mit 60 Bildern pro Sekunde, Testbild am Telefon bestätigt |
 | Displaylicht LM3528 | Palms Treiber läuft auf der festen Helligkeit 40 |
 | Tastenlicht LM8502 | fehlt (1781 Zeilen) |
 | Touch | fehlt, dazu die schnelle serielle Schnittstelle (670 und 2465 Zeilen) |
