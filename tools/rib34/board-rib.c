@@ -527,6 +527,7 @@ void rib_test_alive(unsigned seconds)
 }
 
 void __init rib_sound_init(void);
+void __init rib_power_init(void);
 
 static void __init rib_init(void)
 {
@@ -556,6 +557,7 @@ static void __init rib_init(void)
 		pr_err("rib: no Wi-Fi control\n");
 	msm_add_sdcc(3, &rib_wifi_slot);
 	rib_sound_init();
+	rib_power_init();
 	msm_fb_register_device("mdp", &rib_mdp);
 	msm_fb_register_device("pmdh", &rib_mddi);
 }

@@ -145,6 +145,15 @@ static void touches(int log){
     }
     check(!bad);
 }
+static int battery(const char *name){
+    char path[60],s[16]="";
+    snprintf(path,sizeof path,"/sys/class/power_supply/battery/%s",name);
+    int f=open(path,O_RDONLY|O_CLOEXEC);
+    if(f<0)return -1;
+    if(read(f,s,sizeof s-1)<0)s[0]=0;
+    close(f);
+    return atoi(s);
+}
 static void self_test(void){
     static const struct {unsigned pin;const char *name;} pins[]={
         {43,"volume up"},{37,"volume down"},{180,"ringer"},{40,"power"},{20,"slider open"},{44,"slider close"}};
@@ -174,5 +183,10 @@ static void self_test(void){
     dprintf(log,"RIB34_SELF held: ringer=%d slider_open=%d slider_close=%d\n",
             (int)(sw>>5&1),(int)(state[247/32]>>247%32&1),(int)(state[248/32]>>248%32&1));
     touches(log);
+    int percent=battery("capacity");
+    for(double end=now()+10;percent<0&&now()<end;usleep(100000))percent=battery("capacity");
+    int uv=battery("voltage_now"),temp=battery("temp");
+    dprintf(log,"RIB34_SELF battery percent=%d uv=%d temp=%d %s\n",percent,uv,temp,
+            check(percent>=0&&percent<=100&&uv>3000000&&uv<4400000&&temp>0&&temp<600)?"ok":"WRONG");
     dprintf(log,"RIB34_SELF result %d of %d %s\n",passed,tests,passed==tests?"PASSED":"FAILED");
 }

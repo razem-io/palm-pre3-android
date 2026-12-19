@@ -116,7 +116,9 @@ TOUCHSCREEN_CY8CTMA300_RIB=y
 RIB_TEST=y
 # No driver for the battery chip yet. Android switches off at zero percent.
 POWER_SUPPLY=y
-TEST_POWER=y
+# The type of the charging dock, the chip has a driver of its own.
+WIRELESS_CHARGER=y
+TEST_POWER=n
 INPUT_MISC=y
 INPUT_UINPUT=y
 INPUT_KEYCHORD=n

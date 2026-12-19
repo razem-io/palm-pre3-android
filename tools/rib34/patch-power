@@ -1,0 +1,8 @@
+#!/bin/bash
+# Inside the 3.4 tree: battery of the Pre 3 (see rib_power.c).
+set -euo pipefail
+for f in rib_power.c rib_charge.h; do
+    cmp -s /rib34/$f arch/arm/mach-msm/$f || cp /rib34/$f arch/arm/mach-msm/
+done
+m=arch/arm/mach-msm/Makefile
+grep -q rib_power $m || echo 'obj-$(CONFIG_MACH_RIB) += rib_power.o' >> $m
