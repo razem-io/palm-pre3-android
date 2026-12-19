@@ -416,7 +416,28 @@ Fallen:
 - Ab Android 4.4 bekommt SurfaceFlinger eigene Puffer über einen anderen Prozess zurück. Das Grafikspeichermodul muss sie dann neu einblenden, sonst fehlen die Vorschaubilder.
 - Palms wpa_supplicant 0.6.10 kennt die Befehle von 4.4 nicht (`IFNAME=`, `BSS RANGE=`). `rib-signal.c` übersetzt sie, `tools/test-rib-signal` prüft das ohne Telefon.
 - Der AR6003 hat keinen beschriebenen OTP-Speicher. ath6kl überspringt ihn und startet die Firmware an der festen Adresse `0x945d00`.
-- Der Akku ist nur nachgebildet (`TEST_POWER`, immer 50 Prozent), weil der Treiber für den A6 fehlt.
+
+#### Akku und Laden
+
+`tools/rib34/rib_power.c` liest alle fünf Sekunden Stand, Spannung, Strom und Temperatur aus dem A6. Von Palms rund 7100 Zeilen ist der größte Teil zum Neubeschreiben der A6-Firmware da; das fehlt hier mit Absicht. Alle Werte zeigt `/sys/kernel/debug/rib_power`.
+
+**Ohne Steuerung lädt das Telefon nicht.** Der SMB339 macht aus der USB-Spannung die Versorgung des Telefons. In den Akku fließt erst Strom, wenn ein Schalter im Leistungschip PM8058 geschlossen ist (Modembefehl `PCOM_CUSTOMER_CMD1`, bei Palm `battfet` in `board-rib-charging.c`). Unter webOS tat das nur das Programm `powerd`. Unter Android 4.1.2 tut es niemand: Der Akku fiel vom 18. zum 19.12.2026 trotz USB von 100 auf 95 Prozent, nach den Läufen mit Linux 3.4 auf 51 Prozent.
+
+`tools/rib34/rib_charge.h` entscheidet nach den Grenzen aus `powerd` von webOS 2.2.4:
+
+| Lage | Folge |
+|---|---|
+| 0 °C oder kälter, 57 °C oder wärmer | lädt nicht |
+| ab 50 °C | nur bis 3,97 V |
+| ab 45 °C | Ende ab 4,14 V bei unter 80 mA |
+| sonst | voll ab 4,141 V bei unter 40 mA, jeweils 28 Sekunden lang |
+| voll | lädt erst unter 95 Prozent wieder |
+| über 120 Prozent der Kapazität gezählt | Fehler, aus bis das Kabel gezogen wird |
+| drei Messungen fehlen | aus (nicht von Palm) |
+
+Die Spannung begrenzt der Leistungschip auf 4,2 V, den USB-Strom der SMB339 auf 550 mA. Während des Ladens schläft das Telefon wie unter webOS nicht ein, weil sonst niemand misst.
+
+Geprüft am 19.12.2026: `tools/test-rib-charge.c` spielt 382 Fälle auf dem Mac durch, auch eine ganze Ladung. Auf dem Telefon flossen nach der Freigabe rund 235 mA bei 32 °C, der gezählte Inhalt stieg in einer Minute von 600 auf 620 mAh. `echo 0 > /sys/module/rib_power/parameters/charging` schaltet das Laden ab. Nicht geprüft: eine Ladung bis voll, Netzteil (lädt ebenfalls nur mit 550 mA), Abziehen des Kabels, Kälte und Hitze am echten Akku.
 
 #### Ton
 
@@ -446,13 +467,13 @@ Fallen:
 | Ton | Lautsprecherweg läuft bis in den Codec, stumm geprüft; Mikrofon und Kopfhörer fehlen |
 | Interner Speicher | liest, Schreiben gesperrt |
 | Grafikchip | läuft, Android 4.4 zeichnet mit dem Adreno 205 |
-| WLAN | ath6kl läuft, Android 4.4 zeigt Netze; Verbindung noch nicht geprüft |
+| WLAN | ath6kl läuft; am 19.12.2026 mit dem gespeicherten Netz verbunden, kein Paketverlust (4 Pings zum Router, 3 ins Internet), Browser lädt eine HTTPS-Seite |
 | Tastatur, PM8058 | läuft, alle 35 Tasten ohne Finger geprüft |
 | Display nt35560 | läuft mit 60 Bildern pro Sekunde, Testbild am Telefon bestätigt |
 | Displaylicht LM3528 | Palms Treiber läuft auf der festen Helligkeit 40 |
 | Tastenlicht LM8502 | fehlt (1781 Zeilen) |
 | Touch | eigener kleiner Empfänger statt Palms serieller Treiber, mit nachgebildetem Finger geprüft |
 | Tasten und Schieber | laufen, ohne Finger geprüft (siehe Selbsttest) |
-| Akkuchip A6, Ladechip SMB339 | fehlt (rund 7100 und 353 Zeilen) |
+| Akkuchip A6, Ladechip SMB339 | eigener Treiber: Akkustand und Laden am USB; Ladestation (Touchstone) fehlt |
 
 Fehlende Treiber liegen im Palm-Kernel 2.6.32 als Quelltext vor.
