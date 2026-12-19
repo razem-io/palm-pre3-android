@@ -1,4 +1,6 @@
-/* Jelly Bean playback HAL for MSM7KV2 AIF1. Playback only, no mic or calls. */
+/* Playback HAL for MSM7KV2 AIF1. Playback only, no mic or calls.
+ * Built for Android 4.1 with Palm's kernel, where opening the PCM can hang,
+ * and with -DRIB34 for Android 4.4 on Linux 3.4. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -11,8 +13,17 @@
 #include <hardware/audio.h>
 #include "asoundlib.h"
 extern int __android_log_print(int,const char*,const char*,...);
+#ifdef RIB34
+#define PERIOD 1200	/* the only size the driver takes, 25 ms */
+#define DEVICE_VERSION 0x0200
+#else
+#define PERIOD 2400
+#define DEVICE_VERSION AUDIO_DEVICE_API_VERSION_CURRENT
+#endif
 #define LOG(...) __android_log_print(4,"RibAudio",__VA_ARGS__)
-struct out { struct audio_stream_out stream; struct pcm *pcm; struct mixer *mix; int active,linked; };
+/* Later versions of Android look at more functions than the 4.1 headers know.
+ * The space after each struct says that they are not there. */
+struct out { struct audio_stream_out stream; void *later[16]; struct pcm *pcm; struct mixer *mix; int active,linked; };
 /* Playback subset of Mantaray msm_media_case. Keep boost off and volume low. */
 static int control(struct mixer *m,const char *name,int a,int b){
     struct mixer_ctl *c=mixer_get_ctl_by_name(m,name);
@@ -39,6 +50,10 @@ static const struct setting {const char *name; int a,b;} playback[]={
 static int route(struct mixer *m){
     for(unsigned i=0;i<N_SETTINGS;i++){
         const struct setting *s=&playback[i];
+#ifdef RIB34
+        /* For tests: everything runs, but nothing is heard. */
+        if(i==N_SETTINGS-1 && !access("/data/rib-mute",F_OK))break;
+#endif
         if(control(m,s->name,s->a,s->b))return -1;
     }
     return 0;
@@ -66,15 +81,20 @@ int Java_RibTone_check(void *env,void *cls){
 static int stream_route(int enable){
     int fd=open("/dev/snd/controlC0",O_RDWR);
     if(fd<0)return -1;
-    struct snd_ctl_elem_info stream={.id.numid=2},speaker={.id.numid=32};
+    unsigned stream=0,first=0,speaker=0;
     int r=-1;
-    if(!ioctl(fd,SNDRV_CTL_IOCTL_ELEM_INFO,&stream) &&
-       !ioctl(fd,SNDRV_CTL_IOCTL_ELEM_INFO,&speaker) &&
-       !strcmp((char*)stream.id.name,"Stream") && stream.count==3 &&
-       !strcmp((char*)speaker.id.name,"media_back_speaker_rx")){
-        struct snd_ctl_elem_value v={.id=stream.id};
+    /* The routes are counted from the first one, their numbers vary. */
+    for(unsigned i=1;i<600 && !speaker;i++){
+        struct snd_ctl_elem_info e={.id.numid=i};
+        if(ioctl(fd,SNDRV_CTL_IOCTL_ELEM_INFO,&e))continue;
+        if(!strcmp((char*)e.id.name,"Stream") && e.count==3)stream=i;
+        if(!strcmp((char*)e.id.name,"handset_rx"))first=i;
+        if(!strcmp((char*)e.id.name,"media_back_speaker_rx"))speaker=i;
+    }
+    if(stream && first && speaker){
+        struct snd_ctl_elem_value v={.id.numid=stream};
         v.value.integer.value[0]=5; /* HOSTPCM_STREAM_ID */
-        v.value.integer.value[1]=22; /* numid minus the ten fixed slots */
+        v.value.integer.value[1]=speaker-first;
         v.value.integer.value[2]=enable;
         r=ioctl(fd,SNDRV_CTL_IOCTL_ELEM_WRITE,&v);
     }
@@ -134,10 +154,12 @@ done:
 }
 static ssize_t play(struct audio_stream_out *s,const void *data,size_t bytes){
     struct out *o=(void*)s;
+#ifndef RIB34
     if(access("/data/rib-audio",F_OK)){usleep(bytes*1000/192);return -EAGAIN;}
+#endif
     if(!o->pcm){
         struct pcm_config cfg={.rate=48000,.channels=2,.format=PCM_FORMAT_S16_LE,
-            .period_size=2400,.period_count=2,.start_threshold=2400};
+            .period_size=PERIOD,.period_count=2,.start_threshold=2400};
         o->mix=mixer_open(0);
         if(!o->mix){LOG("No mixer");goto fail;}
         LOG("Routing rear speaker");
@@ -165,7 +187,7 @@ fail:
     standby(&s->common);usleep(bytes*1000/192);return -EIO;
 }
 static uint32_t rate(const struct audio_stream *s){return 48000;}
-static size_t size(const struct audio_stream *s){return 9600;}
+static size_t size(const struct audio_stream *s){return PERIOD*4;}
 static audio_channel_mask_t channels(const struct audio_stream *s){return AUDIO_CHANNEL_OUT_STEREO;}
 static audio_format_t format(const struct audio_stream *s){return AUDIO_FORMAT_PCM_16_BIT;}
 static audio_devices_t device(const struct audio_stream *s){return AUDIO_DEVICE_OUT_SPEAKER;}
@@ -204,9 +226,9 @@ static int report(const struct audio_hw_device *d,int f){return 0;}
 static uint32_t devices(const struct audio_hw_device *d){return AUDIO_DEVICE_OUT_SPEAKER;}
 static int done(struct hw_device_t *d){free(d);return 0;}
 static int start(const struct hw_module_t *m,const char *name,struct hw_device_t **res){
-    struct audio_hw_device *d=calloc(1,sizeof *d);
+    struct audio_hw_device *d=calloc(1,sizeof *d+sizeof(void*[16]));
     if(!d)return -ENOMEM;
-    *d=(struct audio_hw_device){.common={.tag=HARDWARE_DEVICE_TAG,.module=(void*)m,.close=done,.version=AUDIO_DEVICE_API_VERSION_CURRENT},
+    *d=(struct audio_hw_device){.common={.tag=HARDWARE_DEVICE_TAG,.module=(void*)m,.close=done,.version=DEVICE_VERSION},
         .init_check=ok,.get_supported_devices=devices,.set_voice_volume=gain,.set_master_volume=gain,
         .get_master_volume=master,.set_mode=mode,.set_mic_mute=mute,.get_mic_mute=muted,
         .set_parameters=set,.get_parameters=get,.get_input_buffer_size=input_size,

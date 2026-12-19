@@ -5,6 +5,10 @@ tools/rib-headers
 docker run --network none --rm -v "$PWD/out/pre3:/out" -v "$PWD/tools:/src:ro" webos-android:pre3 bash -ec '
 cd /out/hal
 arm-linux-gnueabi-gcc -I. -std=gnu99 -Wall -Os -marm -march=armv7-a -fPIC -fno-stack-protector -fno-builtin -shared -nostdlib -Wl,--hash-style=sysv,-z,defs -o audio.primary.default.so /src/rib-audio.c -L/out/api16/system/lib -ltinyalsa -llog -lc -lgcc
+test -e ../api19/lib/libtinyalsa.so || { mkdir -p ../api19/lib; tar xOf ../api19/files.tar lib/libtinyalsa.so 2>/dev/null > ../api19/lib/libtinyalsa.so || tar xOf ../api19/files.tar ./lib/libtinyalsa.so > ../api19/lib/libtinyalsa.so; }
+if test -s ../api19/lib/libtinyalsa.so; then
+arm-linux-gnueabi-gcc -DRIB34 -I. -std=gnu99 -Wall -Os -marm -march=armv7-a -fPIC -fno-stack-protector -fno-builtin -shared -nostdlib -Wl,--hash-style=sysv,-z,defs -o audio.primary.rib.so /src/rib-audio.c ../api19/lib/libtinyalsa.so -L/out/api16/system/lib -llog -lc -lgcc
+fi
 arm-linux-gnueabi-readelf -d audio.primary.default.so|grep NEEDED
 '
 javac --release 8 -cp out/pre3/android.jar -d out/pre3/hal tools/RibTone.java

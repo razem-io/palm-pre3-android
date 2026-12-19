@@ -7,6 +7,7 @@ out=out/pre3/k44
 test -s out/pre3/api19/files.tar || { tools/pre3-sdk 19; tools/pre3-unpack 19; }
 mkdir -p "$out"
 tools/rib-gfx 19
+tools/rib-audio
 rm -rf "$out/ramdisk"; mkdir "$out/ramdisk"
 unzip -p out/pre3/api19/sdk.zip '*/ramdisk.img' | gzip -dc | (cd "$out/ramdisk" && cpio -idmu 2>/dev/null)
 python3 - "$out/ramdisk" <<'PY'
@@ -50,6 +51,8 @@ on post-fs-data
     mkdir /data/misc/wifi/sockets 0770 wifi wifi
     mkdir /data/misc/dhcp 0770 dhcp dhcp
     mkdir /data/system 0775 system system
+    # Sound runs, but the speaker stays off until this file is gone.
+    write /data/rib-mute 1
     symlink /data/misc/wifi/wlan0 /data/system/wpa_supplicant
     copy /wifi.conf /data/misc/wifi/wpa_supplicant.conf
     chown wifi wifi /data/misc/wifi/wpa_supplicant.conf
@@ -135,6 +138,27 @@ if test "$RIB_SOFT" != 1; then
     mkdir -p etc/firmware
     cp /guest/adreno/yamato_p{m4,fp}.fw etc/firmware/
 fi
+cp /guest/hal/audio.primary.rib.so lib/hw/
+cp /guest/hal/tone.jar rib/
+cat >etc/audio_policy.conf <<E
+global_configuration {
+  attached_output_devices AUDIO_DEVICE_OUT_SPEAKER
+  default_output_device AUDIO_DEVICE_OUT_SPEAKER
+}
+audio_hw_modules {
+  primary {
+    outputs {
+      primary {
+        sampling_rates 48000
+        channel_masks AUDIO_CHANNEL_OUT_STEREO
+        formats AUDIO_FORMAT_PCM_16_BIT
+        devices AUDIO_DEVICE_OUT_SPEAKER
+        flags AUDIO_OUTPUT_FLAG_PRIMARY
+      }
+    }
+  }
+}
+E
 cp -R /guest/rib/{lib,ld,touch,panel.xml,wpa_supplicant,sound-test} rib/
 cp /src/rib-wpa.sh /src/rib-wifi44.sh rib/
 fw=etc/firmware/ath6k/AR6003/hw2.1.1
