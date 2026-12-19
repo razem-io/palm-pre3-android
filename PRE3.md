@@ -346,3 +346,23 @@ keys3 erreichte bei stummem Lautsprecher die Stufen 1 bis 4, aber keine Rückkeh
 Der RAM-Patch rib-pcm fügt im Schlafkontext des Öffnens eine optional aktivierte Diagnose ein. Ohne Aktivierung keine Wartezeit. Nur nach erfolgreichem mixer erlaubt path einmal pro Start die stumme Prüfung. Phase 1 bis 4 stehen für den ALSA-Einstieg und das Binden des Substreams, 5 für die Vorbereitung der Beschränkungen, 6 bis 9 für den Übergang in ASoC, 10 bis 13 für den MSM-Treiber, 14 bis 17 für Codec und Formatabgleich, 18 und 19 für die abschließende ALSA-Prüfung und Rückkehr. Pro Phase werden 120 ms zum Auslesen eingeräumt. tools/rib-path-result prüft Stufen, Phasen, Rückgabewert und nachfolgendes Lebenszeichen. Der Test sendet keine Samples.
 
 pcm1 (41015622a97dd9691b926ae613282810886c76fedad8dd3f636777cb373a5091) meldete die Phasen 1 bis 5. Der nächste Aufruf ist snd_pcm_hw_constraints_init. In der ARM-Ausgabe von GCC 12 folgt auf den Aufruf von memset ein add r3,r0,#32 und ein Vergleich mit dem Ende der drei Masken. Die Routine in arch/arm/lib/memset.S schreibt acht Bytes mit stmneia r0! und liefert dadurch einen um acht erhöhten Zeiger. Die Schleife erhöht den Zeiger effektiv um 40 statt 32 Bytes und verfehlt das Ende bei 96. Mit -fno-builtin-memset wird der Zeiger im geprüften Objekt in r6 unabhängig vom Rückgabewert um 32 erhöht. Die Änderung gilt nur für den Kernel des RAM-Systemtests. Die Rückkehr nach webOS wurde mit 44 passenden Manifesten bestätigt.
+
+### Installation im internen Speicher
+
+Seit dem 19.12.2026 startet Android 4.1.2 aus dem internen Speicher. Der Nutzer hat das Löschen des webOS-Medienbereichs freigegeben. Der Kernel lässt Schreibzugriffe nur auf /boot und diesen Bereich zu. `tools/test-rib-storage` probt die Installation an einer Kopie und vergleicht die übrigen Bereiche Byte für Byte.
+
+Eine neue Version zuerst mit `--allow-install` aus dem RAM starten und testen. `install` behält die Daten. Danach `recover`, ein Start mit `--internal --allow-install`, `boot-android` und `webos` für den Neustart. `storage` nicht direkt vor `install` aufrufen. Der dabei absichtlich abgelehnte Schreibzugriff lässt das nächste fsync fehlschlagen. Ohne Neustart verbindet `tools/pre3-cycle system SHA256 --attach --stay`.
+
+### Uhr
+
+Die Uhr des Modems geht Jahre nach, läuft aber über Neustarts weiter. Dieser Kernel kann sie nicht stellen. /data/rib-clock enthält deshalb den Abstand zur richtigen Zeit. Er wird vor dem Start von Android angewendet. Nach einem Neustart aus dem internen Speicher stimmte die Zeit. Zeitabgleich über WLAN und ein Start nach Akkuentnahme sind nicht geprüft.
+
+### Schlafmodus
+
+Eine USB-Verbindung zum Computer hält das Telefon wach. `sleep` trennt sie, schaltet das Display ab, lässt das Modem nach 20 Sekunden wecken und verbindet sich wieder. `sleeplog` liest den letzten Bericht erneut. Diese Fehler verhinderten den Schlaf oder das Aufwachen:
+
+- Näherungssensor (GPIO 18) und Akkuchip (GPIO 51) weckten das Telefon nach wenigen Sekunden.
+- Die Aufwachroutine lag im zweiten Megabyte des Kernels. Palm bildet nur das erste ab. Das Telefon startete deshalb neu, statt aufzuwachen.
+- Die Displayverbindung galt beim Aufwachen bereits als eingeschaltet. Das Display erhielt keinen Einschaltbefehl und blieb bei leuchtendem Hintergrund schwarz.
+
+Image `ed450881284d35517563fa6b6a82c37d42541a6b788aa2b6044b55a379e72b2e` schlief 20 Sekunden, wachte durch den Timer auf und schaltete Beleuchtung und Display ein. Vom simulierten Tastendruck bis zur Beleuchtung vergingen 455 ms. Der Nutzer bestätigte danach ein farbiges Bild. Die Zeit vom echten Tastendruck im Tiefschlaf bis zum Bild, das Wecken über die Tastatur, Android-Wecker und der Verbrauch über Nacht sind nicht gemessen.
