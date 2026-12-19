@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,7 @@
 #include <signal.h>
 #include "stream-receive.h"
 #include "rib-storage.h"
+#include "rib-clock.h"
 
 static void restart(void) {
     reboot(RB_AUTOBOOT);
@@ -261,8 +263,8 @@ static void set_clock(void){
         struct pollfd p={1,POLLIN,0};
         if(poll(&p,1,1000)!=1 || read(1,b+i,1)!=1 || b[i]<'0' || b[i]>'9'){puts("PRE3_CLOCK_SET invalid");return;}
     }
-    struct timeval now={.tv_sec=strtoul(b,NULL,10)};
-    int r=now.tv_sec>1700000000 ? settimeofday(&now,NULL) : -1;
+    long now=strtoul(b,NULL,10);
+    int r=now>CLOCK_MIN ? clock_apply(now) : -1;
     printf("PRE3_CLOCK_SET result=%d\n",r);
 }
 /* Forward new crash traces, at most 6 KB per heartbeat. */
@@ -491,6 +493,7 @@ static void observe(void){
         execl("/system/rib/ld","ld","--library-path","/system/rib/lib","/system/rib/touch",NULL);
         _exit(127);
     }
+    if(real && !fork())clock_keep();
     if(real && internal){resident(touch);recover();}
     sleep(5);
     if(real)printf("PRE3_EARLY panel=%d\n",!access("/sys/class/input/event3",F_OK));
@@ -577,7 +580,7 @@ int main(void){
     if(internal){
         system_guard=timer(240);
         choose_renderer();
-        if(storage_mount()||symlink("/android-init","/sbin/ueventd")||umount("/proc")||umount("/sys")){
+        if(storage_mount()||(clock_restore(),0)||symlink("/android-init","/sbin/ueventd")||umount("/proc")||umount("/sys")){
             perror("PRE3_SETUP");recover();
         }
         puts("PRE3_ANDROID_INIT");

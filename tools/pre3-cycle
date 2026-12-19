@@ -99,7 +99,9 @@ with (out/'serial.log').open('wb') as log:
         if fd is None and '0525:a4a7' in state and len(new)==1:
             fd=os.open(new.pop(),os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
             tty.setraw(fd)
-            if attach: keep=requested=True
+            if attach:
+                keep=requested=True
+                os.write(fd,b'C%010d'%time.time())
         if fd is None:
             time.sleep(.35)
         else:

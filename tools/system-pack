@@ -71,7 +71,7 @@ cpio -idmu init ueventd.rc </guest/boot16/root.cpio
 mv init android-init
 printf "/dev/kgsl-3d0 0666 root root\n/dev/genlock 0666 root root\n" >>ueventd.rc
 cp /guest/boot16/test.rc init.rc
-printf "ro.kernel.qemu=1\nqemu.hw.mainkeys=0\nro.board.platform=msm7x30\nro.opengles.version=131072\ndalvik.vm.heapsize=48m\ndalvik.vm.heapgrowthlimit=32m\nro.secure=1\nro.debuggable=0\nro.sf.lcd_density=240\nwifi.interface=wlan0\nro.config.nocheckin=yes\n" >default.prop
+printf "ro.kernel.qemu=1\nqemu.hw.mainkeys=0\nro.board.platform=msm7x30\nro.opengles.version=131072\npersist.sys.timezone=Europe/Berlin\ndalvik.vm.heapsize=48m\ndalvik.vm.heapgrowthlimit=32m\nro.secure=1\nro.debuggable=0\nro.sf.lcd_density=240\nwifi.interface=wlan0\nro.config.nocheckin=yes\n" >default.prop
 tar cf /out/ram.tar android-init init.rc ueventd.rc default.prop
 '
 python3 - <<'PY'
