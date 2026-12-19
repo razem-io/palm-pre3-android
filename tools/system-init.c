@@ -265,8 +265,10 @@ static void set_clock(void){
         if(poll(&p,1,1000)!=1 || read(1,b+i,1)!=1 || b[i]<'0' || b[i]>'9'){puts("PRE3_CLOCK_SET invalid");return;}
     }
     long now=strtoul(b,NULL,10);
+    long off=(long)time(NULL)-now,offset,counter=clock_counter();
     int r=now>CLOCK_MIN ? clock_apply(now) : -1;
-    printf("PRE3_CLOCK_SET result=%d\n",r);
+    if(!r)clock_save(&offset);
+    printf("PRE3_CLOCK_SET result=%d off=%ld counter=%ld ctrl=%u base=%ld\n",r,off,counter,counter_ctrl,now-counter);
 }
 /* Forward new crash traces, at most 6 KB per heartbeat. */
 static void crash_report(void){

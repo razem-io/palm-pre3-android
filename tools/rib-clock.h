@@ -1,14 +1,18 @@
-/* Palm's kernel cannot set the modem's clock, which runs years behind but
- * keeps running across restarts. Store how far it is off and correct the
- * system time before Android starts. */
-#define RTC "/sys/class/rtc/rtc0/since_epoch"
+/* Palm's kernel cannot set the modem's clock, which starts in January 2010
+ * after every restart. The power chip counts seconds on its own. Store how far
+ * that counter is from the real time and correct the system time before
+ * Android starts. */
+#define COUNTER "/sys/module/pmic8058/parameters/counter"
 #define CLOCK_FILE "/data/rib-clock"
 #define CLOCK_MIN 1700000000
-static long clock_number(const char *path){
-    long v=0;
-    FILE *f=fopen(path,"r");
-    if(f){if(fscanf(f,"%ld",&v)!=1)v=0;fclose(f);}
-    return v;
+static unsigned counter_ctrl;
+/* Seconds of the power chip, or 0 when its counter is off or unreadable. */
+static long clock_counter(void){
+    unsigned v=0;
+    FILE *f=fopen(COUNTER,"r");
+    counter_ctrl=0;
+    if(f){if(fscanf(f,"%u %u",&counter_ctrl,&v)!=2)v=0;fclose(f);}
+    return counter_ctrl&0x80?(long)v:0;
 }
 /* Android's alarm driver keeps its uptime right when the date jumps. */
 static int clock_apply(long sec){
@@ -32,28 +36,40 @@ static int clock_apply(long sec){
     struct timeval v={.tv_sec=sec};
     return settimeofday(&v,NULL);
 }
-static long clock_wanted(long rtc,long offset,long last){
-    long t=rtc+offset;
-    return t>last?t:last; /* the modem's clock restarts without a battery */
+static long clock_wanted(long counter,long offset,long last){
+    long t=counter>0&&offset?counter+offset:0;
+    return t>last?t:last; /* the counter may restart without a battery */
 }
 static void clock_restore(void){
-    long offset=0,last=0;
+    long offset=0,last=0,counter=clock_counter();
+    int source=0;
     FILE *f=fopen(CLOCK_FILE,"r");
-    int ok=f&&fscanf(f,"%ld %ld",&offset,&last)==2&&last>CLOCK_MIN;
+    int ok=f&&fscanf(f,"%ld %ld %d",&offset,&last,&source)>=2&&last>CLOCK_MIN;
     if(f)fclose(f);
-    if(ok)ok=!clock_apply(clock_wanted(clock_number(RTC),offset,last));
-    printf("PRE3_CLOCK_RESTORE ok=%d epoch=%ld\n",ok,(long)time(NULL));
+    /* Older files hold two numbers and refer to the modem's clock. */
+    if(source!=1)offset=0;
+    if(ok)ok=!clock_apply(clock_wanted(counter,offset,last));
+    printf("PRE3_CLOCK_RESTORE ok=%d epoch=%ld counter=%ld ctrl=%u offset=%ld\n",ok,(long)time(NULL),counter,counter_ctrl,offset);
+}
+static int clock_save(long *offset){
+    long now=time(NULL),counter=clock_counter();
+    char name[40];
+    if(now<CLOCK_MIN)return -1;
+    *offset=counter>0?now-counter:0;
+    snprintf(name,sizeof name,CLOCK_FILE ".%d",getpid());
+    FILE *f=fopen(name,"w");
+    if(!f)return -1;
+    int ok=fprintf(f,"%ld %ld 1\n",*offset,now)>0&&!fflush(f)&&!fsync(fileno(f));
+    if(fclose(f)||!ok||rename(name,CLOCK_FILE)){unlink(name);return -1;}
+    return 0;
 }
 static void clock_keep(void){
     long saved=0,written=0;
     for(;;sleep(60)){
-        long now=time(NULL),rtc=clock_number(RTC);
-        if(rtc<=0||now<CLOCK_MIN)continue;
-        if(labs(now-rtc-saved)<3&&now-written<6*3600)continue;
-        FILE *f=fopen(CLOCK_FILE ".new","w");
-        if(!f)continue;
-        int ok=fprintf(f,"%ld %ld\n",now-rtc,now)>0&&!fflush(f)&&!fsync(fileno(f));
-        if(fclose(f)||!ok||rename(CLOCK_FILE ".new",CLOCK_FILE))continue;
-        saved=now-rtc;written=now;
+        long now=time(NULL),counter=clock_counter();
+        /* Without the counter only the last stored time is left. */
+        long pause=counter>0?6*3600:600;
+        if(now<CLOCK_MIN||(labs((counter>0?now-counter:0)-saved)<3&&labs(now-written)<pause))continue;
+        if(!clock_save(&saved))written=now;
     }
 }
