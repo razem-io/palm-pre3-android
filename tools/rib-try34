@@ -115,7 +115,7 @@ def session(fd,steps):
         return found
     started=False
     for name in ('kernel.log','android.log'): (home/name).unlink(missing_ok=True)
-    with (home/'serial.log').open('wb') as raw:
+    with (home/'serial.log').open('wb',buffering=0) as raw:
         put(b'A%08x'%len(payload)+hashlib.sha256(payload).hexdigest().encode()+payload)
         print('payload sent',round(time.monotonic()-begin,1),flush=True)
         answer=until(lambda n,d:n=='line' and d.startswith(b'RIB34_ANDROID'),60)
