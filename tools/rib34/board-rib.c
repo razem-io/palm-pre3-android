@@ -14,7 +14,12 @@
 #include <linux/regulator/consumer.h>
 #include <linux/io.h>
 #include <linux/err.h>
+#include <linux/bootmem.h>
 #include <linux/gpio.h>
+#include <linux/i2c.h>
+#include <linux/i2c_lm3528_led.h>
+#include <linux/reboot.h>
+#include <linux/timer.h>
 #include <linux/mmc/host.h>
 #include <asm/mach-types.h>
 #include <asm/mach/arch.h>
@@ -32,6 +37,7 @@
 #include "board-msm7x30-regulator.h"
 #include "clock.h"
 #include "devices.h"
+#include "footswitch.h"
 #include "pm.h"
 #include "pm-boot.h"
 #include "spm.h"
@@ -164,16 +170,96 @@ static struct mmc_platform_data rib_mmc = {
 	.nonremovable	= 1,
 };
 
+/* Picture memory: three pictures of 480x800 in 32 bit, rounded up. */
+#define RIB_FB_SIZE	0x480000
+
+static struct resource rib_fb_resources[] = {
+	{ .flags = IORESOURCE_DMA },
+};
+
+static int rib_fb_detect(const char *name)
+{
+	return -ENODEV;
+}
+
+static struct msm_fb_platform_data rib_fb_data = {
+	.detect_client	= rib_fb_detect,
+	.mddi_prescan	= 1,
+};
+
+static struct platform_device rib_fb = {
+	.name		= "msm_fb",
+	.id		= 0,
+	.num_resources	= ARRAY_SIZE(rib_fb_resources),
+	.resource	= rib_fb_resources,
+	.dev		= { .platform_data = &rib_fb_data },
+};
+
+static struct msm_panel_common_pdata rib_mdp = {
+	.hw_revision_addr = 0xac001270,
+	.gpio		= 24,	/* sync signal of the display */
+	.mdp_max_clk	= 192000000,
+	.mdp_rev	= MDP_REV_40,
+	.mem_hid	= MEMTYPE_EBI0,
+};
+
+static struct mddi_platform_data rib_mddi;
+
+/* Second I2C bus: backlight, later also the keyboard light. */
+static void rib_qup_pins(int bus, int hw)
+{
+	static const unsigned pins[2][2] = {
+		{ GPIO_CFG(16, 0, GPIO_CFG_OUTPUT, GPIO_CFG_NO_PULL, GPIO_CFG_16MA),
+		  GPIO_CFG(17, 0, GPIO_CFG_OUTPUT, GPIO_CFG_NO_PULL, GPIO_CFG_16MA) },
+		{ GPIO_CFG(16, 2, GPIO_CFG_INPUT, GPIO_CFG_NO_PULL, GPIO_CFG_16MA),
+		  GPIO_CFG(17, 2, GPIO_CFG_INPUT, GPIO_CFG_NO_PULL, GPIO_CFG_16MA) },
+	};
+
+	if (bus == 4)
+		rib_pins(pins[!!hw], 2);
+}
+
+static struct msm_i2c_platform_data rib_qup = {
+	.clk_freq		= 400000,
+	.msm_i2c_config_gpio	= rib_qup_pins,
+};
+
+static struct lm3528_platform_data rib_backlight = {
+	.cdev			= { .name = "lcd" },
+	.default_brightness	= 40,
+	.boost_wait_time	= 2,
+	.dev_name		= "lm3528",
+};
+
+static struct i2c_board_info rib_qup_devices[] __initdata = {
+	{
+		I2C_BOARD_INFO(LM3528_I2C_DEVICE, LM3528_I2C_ADDR),
+		.platform_data = &rib_backlight,
+	},
+};
+
 static struct platform_device *rib_devices[] __initdata = {
 	&rib_regulators,
 	&msm_device_smd,
 	&msm_device_dmov,
 	&msm_device_otg,
 	&msm_device_gadget_peripheral,
+	FS_PCOM(FS_MDP, "vdd", "mdp.0"),
+	&rib_fb,
+	&qup_device_i2c,
 };
+
+/* Test image only: if a driver blocks the start, init never gets to restart
+ * the phone. This timer does it after its 90 seconds have long passed. */
+static void rib_test_over(unsigned long unused)
+{
+	emergency_restart();
+}
+static DEFINE_TIMER(rib_test_timer, rib_test_over, 0, 0);
 
 static void __init rib_init(void)
 {
+	mod_timer(&rib_test_timer, jiffies + 130 * HZ);
 	msm_clock_init(&msm7x30_clock_init_data);
 	msm_spm_init(&rib_spm, 1);
 	platform_device_register(&msm7x30_device_acpuclk);
@@ -181,9 +267,14 @@ static void __init rib_init(void)
 	msm_device_gadget_peripheral.dev.platform_data = &rib_gadget;
 	msm_pm_set_platform_data(rib_pm, ARRAY_SIZE(rib_pm));
 	msm_pm_register_irqs();
+	qup_device_i2c.dev.platform_data = &rib_qup;
+	i2c_register_board_info(4, rib_qup_devices,
+				ARRAY_SIZE(rib_qup_devices));
 	platform_add_devices(rib_devices, ARRAY_SIZE(rib_devices));
 	rib_pins(rib_mmc_pins, ARRAY_SIZE(rib_mmc_pins));
 	msm_add_sdcc(2, &rib_mmc);
+	msm_fb_register_device("mdp", &rib_mdp);
+	msm_fb_register_device("pmdh", &rib_mddi);
 }
 
 static struct memtype_reserve rib_reserve_table[] __initdata = {
@@ -223,6 +314,15 @@ static void __init rib_map_io(void)
 		printk(KERN_ERR "%s: socinfo_init() failed\n", __func__);
 }
 
+/* The first moment at which memory can be allocated, map_io is too early. */
+static void __init rib_init_early(void)
+{
+	void *fb = alloc_bootmem_align(RIB_FB_SIZE, PAGE_SIZE);
+
+	rib_fb_resources[0].start = __pa(fb);
+	rib_fb_resources[0].end = __pa(fb) + RIB_FB_SIZE - 1;
+}
+
 static void __init rib_init_irq(void)
 {
 	msm_init_irq();
@@ -251,6 +351,7 @@ MACHINE_START(RIB, "Rib")
 	.fixup = rib_fixup,
 	.map_io = rib_map_io,
 	.reserve = rib_reserve,
+	.init_early = rib_init_early,
 	.init_irq = rib_init_irq,
 	.init_machine = rib_init,
 	.timer = &msm_timer,

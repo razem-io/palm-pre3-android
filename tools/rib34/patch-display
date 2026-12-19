@@ -1,0 +1,25 @@
+#!/bin/bash
+# Inside the 3.4 tree: add the Pre 3 display and Palm's backlight driver.
+set -euo pipefail
+put() { cmp -s "$1" "$2" || cp "$1" "$2"; }
+put /rib34/mddi_nt35560.c drivers/video/msm/mddi_nt35560.c
+# 3.4 no longer includes these two by itself.
+sed '0,/^#include <linux.kernel.h>/s//&\n#include <linux\/module.h>\n#include <linux\/slab.h>/' /out/palm/leds-lm3528.c > /lm3528.c
+put /lm3528.c drivers/leds/leds-lm3528.c
+put /out/palm/i2c_lm3528_led.h include/linux/i2c_lm3528_led.h
+if ! grep -q NT35560_RIB drivers/video/msm/Kconfig; then
+    sed -i '0,/^config FB_MSM_MDDI_SONY_HVGA/s//config FB_MSM_MDDI_NT35560_RIB\n\tbool "Palm Pre 3 display"\n\tselect FB_MSM_MDDI\n\n&/' drivers/video/msm/Kconfig
+    echo 'obj-$(CONFIG_FB_MSM_MDDI_NT35560_RIB) += mddi_nt35560.o' >> drivers/video/msm/Makefile
+fi
+if ! grep -q LEDS_LM3528 drivers/leds/Kconfig; then
+    sed -i '0,/^config LEDS_LM3530/s//config LEDS_LM3528\n\tbool "LM3528 backlight (Palm Pre 3)"\n\tdepends on LEDS_CLASS \&\& I2C\n\n&/' drivers/leds/Kconfig
+    echo 'obj-$(CONFIG_LEDS_LM3528) += leds-lm3528.o' >> drivers/leds/Makefile
+fi
+# Sony made the command packets larger but enlarged their memory only for its
+# own phones. Without this there is room for a single command and it hangs.
+h=drivers/video/msm/mddihosti.h
+if ! grep -q MACH_RIB $h; then
+    sed -i '/^#define MDDI_LLIST_POOL_SIZE 0x10000/,/^#define MDDI_LLIST_POOL_SIZE 0x1000$/s/^#ifdef CONFIG_SEMC_PLATFORM/#if defined(CONFIG_SEMC_PLATFORM) || defined(CONFIG_MACH_RIB)/' $h
+fi
+grep -A1 MACH_RIB $h | grep -q 'POOL_SIZE 0x8000'
+grep -q 'NT35560_RIB$' drivers/video/msm/Kconfig && grep -q 'LEDS_LM3528$' drivers/leds/Kconfig

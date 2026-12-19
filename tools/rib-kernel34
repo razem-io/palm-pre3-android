@@ -6,6 +6,9 @@ out="$PWD/out/pre3/k34"
 mkdir -p "$out"
 docker image inspect webos-android:pre3 >/dev/null
 docker volume create rib-k34 >/dev/null
+mkdir -p "$out/palm"
+git -C sources/pre3-kernel show HEAD:drivers/leds/leds-lm3528.c > "$out/palm/leds-lm3528.c"
+git -C sources/pre3-kernel show HEAD:include/linux/i2c_lm3528_led.h > "$out/palm/i2c_lm3528_led.h"
 commit=$(awk '$1=="kernel34"{print $3}' pre3-kernel34.lock)
 docker run --rm --network none -v rib-k34:/src webos-android:pre3 sh -c 'cat /src/.rib-commit 2>/dev/null || true' > "$out/.have"
 if [[ $(cat "$out/.have") != "$commit" ]]; then
@@ -33,6 +36,7 @@ if ! grep -q serial-stubs drivers/usb/gadget/serial.c; then
 fi
 bash /rib34/patch-mmc
 bash /rib34/patch-clock
+bash /rib34/patch-display
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib34/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 cp arch/arm/configs/nAa_anzu_defconfig .config

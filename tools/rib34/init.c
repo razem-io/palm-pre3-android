@@ -24,7 +24,11 @@ static double now(void){
     return t.tv_sec+t.tv_nsec/1e9;
 }
 static void restart(void){
-    reboot(RB_AUTOBOOT);
+    /* If a driver blocks the orderly restart, do it without the drivers. */
+    if(!fork()){reboot(RB_AUTOBOOT);_exit(1);}
+    sleep(10);
+    int f=open("/proc/sysrq-trigger",O_WRONLY);
+    if(f>=0&&write(f,"b",1)){}
     for(;;)pause();
 }
 /* Give up on a host that does not read, or the restart would never come. */
@@ -49,6 +53,7 @@ static void file(int fd,const char *path){
     close(f);
 }
 #include "storage-check.h"
+#include "display-check.h"
 static void report(int fd){
     static char log[1<<18];
     struct utsname u;
@@ -61,6 +66,9 @@ static void report(int fd){
     file(fd,"/proc/meminfo");
     file(fd,"/proc/interrupts");
     storage(fd);
+    /* Names every process that waits inside the kernel, and where. */
+    int q=open("/proc/sysrq-trigger",O_WRONLY);
+    if(q>=0){if(write(q,"w",1)){}close(q);}
     line(fd,"== kernel log\n");
     int n=klogctl(3,log,sizeof(log));
     if(n>0)out(fd,log,n);
@@ -72,6 +80,7 @@ int main(void){
     if(getpid()!=1)return 1;
     mount("proc","/proc","proc",0,NULL);
     mount("sysfs","/sys","sysfs",0,NULL);
+    if(!fork()){display();_exit(0);}
     while(now()-start<LIFETIME){
         if(fd<0){
             unsigned a,b;
@@ -99,6 +108,14 @@ int main(void){
                 line(fd,s);
             }
         }
+        sleep(1);
+    }
+    if(fd>=0&&sent){
+        static char tail[8192];
+        int n=klogctl(3,tail,sizeof tail);
+        line(fd,"== last messages\n");
+        if(n>0)out(fd,tail,n);
+        line(fd,"\nRIB34_RESTART\n");
         sleep(1);
     }
     restart();
