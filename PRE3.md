@@ -357,7 +357,7 @@ Eine neue Version zuerst mit `--allow-install` aus dem RAM starten und testen. `
 
 Die Uhr des Modems beginnt nach jedem Neustart im Januar 2010. Dieser Kernel kann sie nicht stellen. Der Sekundenzähler im PM8058 läuft dagegen über Neustarts weiter. Der Kernel bietet ihn nur lesend unter /sys/module/pmic8058/parameters/counter an. /data/rib-clock enthält den Abstand zur richtigen Zeit, der vor dem Start von Android angewendet wird. Ohne nutzbaren Zähler gilt die zuletzt gespeicherte Zeit.
 
-Image `14bb7b955a1819680e56e625d796ffda8463d0209c7629fd9fa5e338348f0d45` ist installiert. Nach einem Neustart aus dem internen Speicher meldete PRE3_CLOCK_SET eine Abweichung von 0 Sekunden zum Mac (`off`). Der Mac sendet die Zeit erst nach dem ersten Lebenszeichen, weil das startende Telefon sie sonst verspätet liest und dadurch falsch stellt. Zeitabgleich über WLAN und ein Start nach Akkuentnahme sind nicht geprüft.
+Installiert ist Image `7a33f170f6e612f9964888177959e61eb7050bfde9208c9999f2547392ce87c1`. Nach einem Neustart aus dem internen Speicher meldete PRE3_CLOCK_SET eine Abweichung von 0 Sekunden zum Mac (`off`). Der Mac sendet die Zeit erst nach dem ersten Lebenszeichen, weil das startende Telefon sie sonst verspätet liest und dadurch falsch stellt. Zeitabgleich über WLAN und ein Start nach Akkuentnahme sind nicht geprüft.
 
 ### Schlafmodus
 
@@ -372,3 +372,27 @@ Touchscreen und Beleuchtung teilen sich den Spannungswandler LM3528. Palms Treib
 `dark` schaltet das Display zehnmal aus und ein. Image `7a33f170f6e612f9964888177959e61eb7050bfde9208c9999f2547392ce87c1` wurde dabei zehnmal dunkel, ohne verweigertes Ausschalten und ohne Phantom-Berührung. Der Nutzer bestätigte ein ganz dunkles Display und einen danach reagierenden Touchscreen.
 
 Image `ed450881284d35517563fa6b6a82c37d42541a6b788aa2b6044b55a379e72b2e` schlief 20 Sekunden, wachte durch den Timer auf und schaltete Beleuchtung und Display ein. Vom simulierten Tastendruck bis zur Beleuchtung vergingen 455 ms. Der Nutzer bestätigte danach ein farbiges Bild. Das Einschalten per Taste empfand er im installierten System als verzögerungsfrei. Das Wecken über die Tastatur, Android-Wecker und der Verbrauch über Nacht sind nicht gemessen.
+
+### Linux 3.4
+
+Ziel ist Android 4.4. Grundlage ist der 3.4.82-Kernel der Xperia-Telefone von 2011 (`pre3-kernel34.lock`), die denselben Chip MSM7x30 haben. `tools/rib-kernel34` baut daraus ein Testimage, `tools/rib34/` enthält die Platinendatei, die Konfiguration und das erste Programm. `tools/rib-try34 SHA256` startet es einmal aus dem RAM, wenn das Telefon in bootie ist.
+
+Das Image enthält keinen Speichertreiber (MMC und MTD sind aus) und startet nach 90 Sekunden selbst neu. Danach kommt das installierte Android.
+
+Erster Start am 19.12.2026 mit Image `392b6d0a5958a36cfa36fe9a9c717b953e4f29e46beb32127c162d1a125564f8`: Linux 3.4.82 meldete sich über USB. 458 MB Arbeitsspeicher, Modemverbindung, Takt- und Spannungssteuerung, Modemuhr und USB mit 480 Mbit/s arbeiten. Das Telefon kehrte selbst ins installierte Android zurück.
+
+Unterschiede zur Xperia-Platine: Der gemeinsame Speicher mit dem Modem liegt bei 0x0FF00000 statt 0x00100000. Die Speicherliste kommt von bootie. Offen ist die DMA-Einheit: `msm_dmov` bricht mit „Enabling ADM0 clocks failed“ ab. Der eMMC-Treiber braucht sie. Der Ruhezustand ist noch abgeschaltet.
+
+| Teil | Stand in 3.4 |
+| --- | --- |
+| Interner Speicher | Treiber vorhanden, braucht DMA und Pre-3-Anschlüsse |
+| Grafikchip | Treiber vorhanden |
+| WLAN | ath6kl vorhanden, Eignung für den AR6003 am Pre 3 ungeprüft |
+| Tastatur, PM8058 | Treiber vorhanden, Tastenbelegung zu übertragen |
+| Display nt35560 | MDDI vorhanden, Paneltreiber fehlt (220 Zeilen) |
+| Displaylicht LM3528, Tastenlicht LM8502 | fehlt (541 und 1781 Zeilen) |
+| Touch | fehlt, dazu die schnelle serielle Schnittstelle (670 und 2465 Zeilen) |
+| Tasten und Schieber | fehlt (802 Zeilen) |
+| Akkuchip A6, Ladechip SMB339 | fehlt (rund 7100 und 353 Zeilen) |
+
+Fehlende Treiber liegen im Palm-Kernel 2.6.32 als Quelltext vor.
