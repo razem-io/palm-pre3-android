@@ -93,3 +93,7 @@ fi
 # 0 is the saving mode for MP3 in the DSP, Palm starts in 6: plain samples.
 sed -i 's/^#define AUDPP_CONCURRENCY_DEFAULT 0\t.*/#define AUDPP_CONCURRENCY_DEFAULT 6\t\/* rib: as Palm *\//' arch/arm/mach-msm/qdsp5v2/audpp.c
 grep -q 'AUDPP_CONCURRENCY_DEFAULT 6' arch/arm/mach-msm/qdsp5v2/audpp.c
+# With its own functions in place of those of the sound core the DSP driver
+# played, but nobody switched the codec on.
+sed -i '/^\tsnd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_\(PLAYBACK\|CAPTURE\), &msm_pcm_ops);$/d' sound/soc/msm/msm7kv2-pcm.c
+! grep -q snd_pcm_set_ops sound/soc/msm/msm7kv2-pcm.c
