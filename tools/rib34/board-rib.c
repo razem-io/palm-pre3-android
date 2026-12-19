@@ -15,6 +15,7 @@
 #include <linux/io.h>
 #include <linux/err.h>
 #include <linux/bootmem.h>
+#include <linux/cy8ctma300.h>
 #include <linux/gpio.h>
 #include <linux/gpio_keys.h>
 #include <linux/i2c.h>
@@ -347,6 +348,81 @@ static const unsigned rib_key_pins[] = {
 	GPIO_CFG(44, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_2MA),
 };
 
+/* Touch screen: the chip sends over a serial line, see ctp_uart.c. */
+#define CTP_SHDN	30
+#define CTP_SCLK	45
+#define CTP_WAKE	48	/* also the data line for programming */
+#define CTP_RX		85
+#define CTP_RESET	128
+
+#define CTP_WAKE_PIN \
+	GPIO_CFG(CTP_WAKE, 0, GPIO_CFG_OUTPUT, GPIO_CFG_NO_PULL, GPIO_CFG_4MA)
+
+static const unsigned rib_touch_pins[] = {
+	GPIO_CFG(CTP_RESET, 0, GPIO_CFG_OUTPUT, GPIO_CFG_NO_PULL, GPIO_CFG_4MA),
+	GPIO_CFG(CTP_SHDN, 0, GPIO_CFG_OUTPUT, GPIO_CFG_NO_PULL, GPIO_CFG_4MA),
+	GPIO_CFG(CTP_SCLK, 0, GPIO_CFG_OUTPUT, GPIO_CFG_NO_PULL, GPIO_CFG_4MA),
+	GPIO_CFG(CTP_RX, 3, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_4MA),
+	CTP_WAKE_PIN,
+};
+
+static int rib_touch_sclk(int request)
+{
+	if (request)
+		return gpio_request(CTP_SCLK, "CY8CTMA300_SCLK");
+	gpio_free(CTP_SCLK);
+	return 0;
+}
+
+static int rib_touch_sdata(int request)
+{
+	static const unsigned pins[] = {
+		CTP_WAKE_PIN,
+		GPIO_CFG(CTP_WAKE, 0, GPIO_CFG_OUTPUT, GPIO_CFG_PULL_DOWN, GPIO_CFG_4MA),
+	};
+
+	rib_pins(&pins[!!request], 1);
+	return 0;
+}
+
+static void rib_touch_reset(int assert)
+{
+	gpio_direction_output(CTP_RESET, !assert);
+}
+
+/* The chip gets its supply from the backlight chip. */
+static void rib_touch_supply(int on)
+{
+	if ((on ? lm3528_boost_request(1) : lm3528_boost_release()) < 0)
+		pr_err("rib: touch supply failed\n");
+	gpio_direction_output(CTP_SHDN, on);
+}
+
+static struct cy8ctma300_platform_data rib_touch_data = {
+	.prec_len		= 64,
+	.nr_srecs		= 2,
+	.block_len		= 128,
+	.nr_blocks		= 256,
+	.sclk_request		= rib_touch_sclk,
+	.sdata_request		= rib_touch_sdata,
+	.vcpin_enable		= rib_touch_supply,
+	.xres_assert		= rib_touch_reset,
+	.sclk			= CTP_SCLK,
+	.sdata			= CTP_WAKE,
+	.xres_us		= 263,
+	.reset_ns		= 500,
+	.ssclk_ns		= 40,
+	.hsclk_ns		= 40,
+	.dsclk_ns		= 70,
+	.wait_and_poll_ms	= 200,
+};
+
+static struct platform_device rib_touch = {
+	.name	= CY8CTMA300_DEVICE,
+	.id	= -1,
+	.dev	= { .platform_data = &rib_touch_data },
+};
+
 static struct platform_device *rib_devices[] __initdata = {
 	&rib_regulators,
 	&msm_device_smd,
@@ -358,6 +434,8 @@ static struct platform_device *rib_devices[] __initdata = {
 	&qup_device_i2c,
 	&msm_device_ssbi_pmic1,
 	&rib_gpio_keys_device,
+	&msm_device_uart_dm2,
+	&rib_touch,
 };
 
 /* Test image only: if a driver blocks the start, init never gets to restart
@@ -382,6 +460,10 @@ static void __init rib_init(void)
 	i2c_register_board_info(4, rib_qup_devices,
 				ARRAY_SIZE(rib_qup_devices));
 	rib_pins(rib_key_pins, ARRAY_SIZE(rib_key_pins));
+	rib_pins(rib_touch_pins, ARRAY_SIZE(rib_touch_pins));
+	if (gpio_request(CTP_RESET, "CTP_RESET") ||
+	    gpio_request(CTP_SHDN, "CTP_SHDN"))
+		pr_err("rib: touch pins are taken\n");
 	msm_device_ssbi_pmic1.dev.platform_data = &rib_ssbi;
 	platform_add_devices(rib_devices, ARRAY_SIZE(rib_devices));
 	rib_pins(rib_mmc_pins, ARRAY_SIZE(rib_mmc_pins));

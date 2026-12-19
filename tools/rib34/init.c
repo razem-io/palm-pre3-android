@@ -54,6 +54,8 @@ static void file(int fd,const char *path){
 }
 #include "storage-check.h"
 #include "display-check.h"
+#include "self-test.h"
+#include "input-check.h"
 static void report(int fd){
     static char log[1<<18];
     struct utsname u;
@@ -80,7 +82,14 @@ int main(void){
     if(getpid()!=1)return 1;
     mount("proc","/proc","proc",0,NULL);
     mount("sysfs","/sys","sysfs",0,NULL);
+    mount("devtmpfs","/dev","devtmpfs",0,NULL);
+    close(open("/input.log",O_WRONLY|O_CREAT|O_TRUNC,0600));
+    int events=open("/input.log",O_RDONLY|O_CLOEXEC);
     if(!fork()){display();_exit(0);}
+    mount("debugfs","/sys/kernel/debug","debugfs",0,NULL);
+    if(!fork()){inputs();_exit(0);}
+    if(!fork()){self_test();_exit(0);}
+    if(!fork())touch_program();
     while(now()-start<LIFETIME){
         if(fd<0){
             unsigned a,b;
@@ -106,6 +115,9 @@ int main(void){
                 char s[64];
                 snprintf(s,sizeof(s),"RIB34_ALIVE %.1f\n",now()-start);
                 line(fd,s);
+                char b[4096];
+                ssize_t n;
+                while((n=read(events,b,sizeof b))>0)if(out(fd,b,n))break;
             }
         }
         sleep(1);

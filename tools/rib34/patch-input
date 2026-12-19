@@ -1,0 +1,27 @@
+#!/bin/bash
+# Inside the 3.4 tree: add the receiver for the touch data and Palm's driver
+# for the supply and reset of the touch chip.
+set -euo pipefail
+put() { cmp -s "$1" "$2" || cp "$1" "$2"; }
+d=drivers/input/touchscreen
+put /rib34/ctp_uart.c $d/ctp_uart.c
+put /rib34/rib_test.c $d/rib_test.c
+put /out/palm/hsuart.h include/linux/hsuart.h
+put /out/palm/cy8ctma300.h include/linux/cy8ctma300.h
+# The chip is supplied by the backlight chip, whose driver starts later. No
+# fixed CPU speed is needed yet, and only root may reset or program the chip.
+sed -e 's/^module_init(/late_initcall(/' -e 's/S_IWUGO/S_IWUSR/' \
+    -e '0,/^#include <linux.cpufreq.h>/s//#include <linux\/module.h>\n#include <linux\/firmware.h>\n#define CPUFREQ_HOLD_SYNC() do { } while (0)\n#define CPUFREQ_UNHOLD() do { } while (0)\n#define FIRMWARE_NAME_MAX 30/' \
+    /out/palm/cy8ctma300.c > /cy8ctma300.c
+put /cy8ctma300.c $d/cy8ctma300_rib.c
+if ! grep -q CY8CTMA300_RIB $d/Kconfig; then
+    sed -i '0,/^config TOUCHSCREEN_88PM860X/s//config TOUCHSCREEN_CY8CTMA300_RIB\n\tbool "Palm Pre 3 touch screen"\n\tdepends on MACH_RIB \&\& LEDS_LM3528\n\n&/' $d/Kconfig
+    echo 'obj-$(CONFIG_TOUCHSCREEN_CY8CTMA300_RIB) += cy8ctma300_rib.o ctp_uart.o' >> $d/Makefile
+fi
+if ! grep -q RIB_TEST $d/Kconfig; then
+    sed -i '0,/^config TOUCHSCREEN_CY8CTMA300_RIB/s//config RIB_TEST\n\tbool "Palm Pre 3 key and touch emulation for tests"\n\tdepends on TOUCHSCREEN_CY8CTMA300_RIB \&\& DEBUG_FS\n\n&/' $d/Kconfig
+    echo 'obj-$(CONFIG_RIB_TEST) += rib_test.o' >> $d/Makefile
+fi
+grep -q 'CY8CTMA300_RIB$' $d/Kconfig
+grep -q '^late_initcall' $d/cy8ctma300_rib.c
+! grep -q S_IWUGO $d/cy8ctma300_rib.c
