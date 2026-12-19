@@ -39,6 +39,10 @@ static int nap(int fd,int seconds){
     FILE *f=fopen("/data/rib-nap","w");
     if(!f)return fd;
     command("alive 600");
+    /* An installed Android sleeps as it likes. Keep it awake until the timer
+     * is set, and begin with the display on. */
+    put("/sys/power/wake_lock","rib-test");
+    if(value(LCD)<=0){power_button();wait_light(1);}
     sleep(1);
     klogctl(5,NULL,0);
     put("/sys/kernel/debug/otg/mode","none");
@@ -84,6 +88,7 @@ static int nap(int fd,int seconds){
     if(n>0)fwrite(b,1,n,f);
     fclose(f);
     put("/sys/kernel/debug/otg/mode","peripheral");
+    if(internal)put("/sys/power/wake_unlock","rib-test");
     for(int i=0;i<60;i++){
         sleep(1);
         fd=open("/dev/ttyGS0",O_RDWR|O_NOCTTY|O_NONBLOCK);

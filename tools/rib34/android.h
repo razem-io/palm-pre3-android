@@ -1,6 +1,6 @@
 /* Receives an Android system over USB into RAM, starts it, and reports what it
- * does. Like the tests, it never writes to the internal storage. The kernel
- * timer restarts the phone unless the host keeps asking for more time. */
+ * does. The kernel timer restarts the phone unless the host keeps asking for
+ * more time. An installed Android starts without a host (internal.h). */
 #include <dirent.h>
 #include <sys/wait.h>
 static void chunk(int fd,const char *name,const void *p,size_t n){
@@ -20,14 +20,14 @@ static int get(int fd,unsigned char *p,size_t n){
     return 0;
 }
 /* Eight hex digits of size, 64 of SHA-256, then the bytes. */
-static int receive(int fd){
+static int receive(int fd,const char *to){
     static unsigned char b[1<<16];
     char h[73]="",size[9]="",hex[65];
     struct sha s;
     if(get(fd,(unsigned char *)h,72))return 1;
     memcpy(size,h,8);
     unsigned left=strtoul(size,NULL,16);
-    int f=open("/payload",O_WRONLY|O_CREAT|O_TRUNC,0400);
+    int f=open(to,O_WRONLY|O_CREAT|O_TRUNC,0400);
     if(f<0||left>200<<20)return 2;
     sha_init(&s);
     while(left){
@@ -146,18 +146,71 @@ static void screen(int fd){
     if(d>=0)close(d);
 }
 #include "nap.h"
+#include "internal.h"
+static void restart_after(unsigned seconds){
+    char s[20];
+    int n=snprintf(s,sizeof s,"alive %u",seconds),f=open("/sys/kernel/debug/rib_test",O_WRONLY|O_CLOEXEC);
+    if(f>=0){if(write(f,s,n)){}close(f);}
+}
+/* Android shuts down first, so nothing on the storage gets lost. */
+static void leave(char *how){
+    char *argv[]={"/system/bin/reboot",how,NULL};
+    if(!fork()){execv(argv[0],argv);_exit(127);}
+}
 /* Commands from the host, one per line. */
 static void host(int fd,char *s){
     int a,b;
-    if(!strcmp(s,"restart")){line(fd,"RIB34_RESTART\n");sleep(1);restart();}
+    char r[200],why[160]="";
+    if(!strcmp(s,"restart")){line(fd,"RIB34_RESTART\n");sleep(1);if(internal)leave(NULL);else restart();}
+    else if(!strcmp(s,"recover")){line(fd,"RIB34_RECOVER\n");sleep(1);leave("oem-11");}
+    else if(!strcmp(s,"hello")){
+        snprintf(r,sizeof r,"RIB34_HELLO internal=%d ready=%d\n",internal,!access("/data/pre3-ready",F_OK));
+        line(fd,r);
+    }
+    else if(!strcmp(s,"compare"))compare(fd);
+    else if(!strcmp(s,"install")&&!internal){
+        command("alive 600");
+        allow_writing(1);
+        int ok=install(why,sizeof why);
+        snprintf(r,sizeof r,"RIB34_INSTALL ok=%d %s\n",ok,why);
+        line(fd,r);
+    }
+    else if(!strcmp(s,"boot44")){
+        /* Which kernel starts from now on; it comes from the host. */
+        command("alive 300");
+        line(fd,"RIB34_SEND\n");
+        int bad=receive(fd,"/data/rib-uimage");
+        allow_writing(1);
+        snprintf(r,sizeof r,"RIB34_BOOT android=4.4 received=%d ok=%d\n",!bad,!bad&&choose_kernel(NEW_KERNEL,"/data/rib-uimage","/data/rib-boot"));
+        unlink("/data/rib-uimage");
+        line(fd,r);
+    }
+    else if(!strcmp(s,"boot41")){
+        allow_writing(1);
+        snprintf(r,sizeof r,"RIB34_BOOT android=4.1 ok=%d\n",choose_kernel(OLD_KERNEL,NULL,"/data/rib-boot"));
+        line(fd,r);
+    }
     else if(!strcmp(s,"screen"))screen(fd);
     else if(sscanf(s,"tap %d %d",&a,&b)==2){tap(a,b);line(fd,"RIB34_DONE tap\n");}
     else if(!strncmp(s,"test ",5)){
-        char r[40];
         snprintf(r,sizeof r,"RIB34_DONE test %d\n",command(s+5));
         line(fd,r);
     }
     else if(!strncmp(s,"run ",4)){SHOW("output","/system/bin/sh","-c",s+4);}
+}
+static int usb_line(void){
+    int fd=open("/dev/ttyGS0",O_RDWR|O_NOCTTY|O_NONBLOCK|O_CLOEXEC);
+    struct termios t;
+    if(fd>=0&&!tcgetattr(fd,&t)){cfmakeraw(&t);tcsetattr(fd,TCSANOW,&t);}
+    return fd;
+}
+/* Android runs: this start counts as good. */
+static void finished(void){
+    int disk=disk_open(O_RDWR);
+    if(disk>=0){tries_set(disk,0);close(disk);}
+    restart_after(0);
+    klog("RIB34_INTERNAL Android is ready\n");
+    if(!fork()){clock_keep();_exit(0);}
 }
 static void observe(int fd){
     char s[400],in[400];
@@ -174,9 +227,12 @@ static void observe(int fd){
     while(e&&fgets(l,sizeof l,e))if(sscanf(l," export BOOTCLASSPATH %1999s",v)==1)setenv("BOOTCLASSPATH",v,1);
     if(e)fclose(e);
     for(;;){
+        if(fd<0){have=0;fd=usb_line();}
         struct pollfd p={fd,POLLIN,0};
-        poll(&p,1,1000);
-        ssize_t k=read(fd,in+have,sizeof in-1-have);
+        poll(&p,1,internal&&ready?5000:1000);
+        ssize_t k=fd<0?-1:read(fd,in+have,sizeof in-1-have);
+        /* The cable was pulled. */
+        if(internal&&fd>=0&&(!k||(k<0&&errno!=EAGAIN&&errno!=EINTR))){close(fd);fd=-1;sleep(2);}
         if(k>0){
             char *e;
             have+=k;in[have]=0;
@@ -190,10 +246,10 @@ static void observe(int fd){
             }
             if(have==sizeof in-1)have=0;
         }
-        kernel_news(fd);
-        android_news(fd);
+        if(!internal){kernel_news(fd);android_news(fd);}
         if(!ready&&!access("/data/pre3-ready",F_OK)){
             ready=1;
+            if(internal){finished();continue;}
             snprintf(s,sizeof s,"RIB34_READY seconds=%.1f\n",now()-start);
             line(fd,s);
         }
@@ -201,7 +257,7 @@ static void observe(int fd){
 }
 /* Networks saved in the installed system. Only read, and never reported. */
 static void saved_wifi(void){
-    struct loop_info64 at={.lo_offset=(MEDIA_START+1048576)*512,.lo_flags=LO_FLAGS_READ_ONLY};
+    struct loop_info64 at={.lo_offset=DATA_START*512,.lo_flags=LO_FLAGS_READ_ONLY};
     int d=open("/dev/mmcblk0",O_RDONLY|O_CLOEXEC),l=open("/dev/loop1",O_RDONLY|O_CLOEXEC),bad=1;
     mkdir("/saved",0700);
     if(d>=0&&l>=0&&!ioctl(l,LOOP_SET_FD,d)&&!ioctl(l,LOOP_SET_STATUS64,&at)
@@ -213,10 +269,21 @@ static void saved_wifi(void){
     }
     klog(bad?"RIB34_WIFI no saved networks\n":"RIB34_WIFI saved networks found\n");
 }
+/* Android's own first program takes over; this one keeps watching. */
+static void run_android(int fd){
+    umount2("/sys/kernel/debug",MNT_DETACH);
+    if(!fork())observe(fd);
+    umount2("/proc",MNT_DETACH);
+    umount2("/sys",MNT_DETACH);
+    umount2("/dev",MNT_DETACH);
+    if(fd>=0)close(fd);
+    execl("/init","/init",NULL);
+    restart();
+}
 static void android(int fd){
     char s[100];
     command("alive 300");
-    int bad=receive(fd);
+    int bad=receive(fd,"/payload");
     int f=open("/payload",O_RDONLY|O_CLOEXEC),l=open("/dev/loop0",O_RDONLY|O_CLOEXEC);
     mkdir("/system",0755);
     if(!bad&&(ioctl(l,LOOP_SET_FD,f)||mount("/dev/loop0","/system","squashfs",MS_RDONLY|MS_NODEV,NULL)))bad=6;
@@ -226,12 +293,5 @@ static void android(int fd){
     line(fd,s);
     if(bad){sleep(1);restart();}
     saved_wifi();
-    umount2("/sys/kernel/debug",MNT_DETACH);
-    if(!fork())observe(fd);
-    umount2("/proc",MNT_DETACH);
-    umount2("/sys",MNT_DETACH);
-    umount2("/dev",MNT_DETACH);
-    close(fd);
-    execl("/init","/init",NULL);
-    restart();
+    run_android(fd);
 }

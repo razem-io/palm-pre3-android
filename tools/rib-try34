@@ -1,26 +1,37 @@
 #!/usr/bin/env python3
-"""Start the 3.4 test image once from RAM and save its report. Never flashes.
+"""Start the 3.4 test image once from RAM and save its report.
 
-The phone must already be in bootie. The kernel refuses every writing command
-to the internal storage (rib34/mmc-lock.h). It restarts by itself; the installed
-system then comes up as usual.
+The phone must already be in bootie. The kernel only writes to Android's own
+areas of the internal storage, and only for "install" and "boot44"
+(rib34/mmc-lock.h). It restarts by itself; the installed system then comes up
+as usual.
 
 With --android FILE it sends the Android system from out/pre3/k44/payload and
 then follows the lines in FILE: "ready" waits until Android has started, "sleep
 N", "screen NAME" saves a picture, "run COMMAND", "tap X Y" (artificial finger), "nap N" (sleep N seconds, without USB)
 and "test ..." as in rib34/rib_test.c. Results are in out/pre3/k44. Android
 restarts after the last line; with "follow" as the last line it stays up and
-takes further lines as they are added to FILE, until "end"."""
+takes further lines as they are added to FILE, until "end".
+
+"install" copies the running Android into its place on the internal storage,
+"compare" prints checksums of everything that must not change, "boot44" makes
+bootie start Android 4.4 from now on and "boot41" the old Android 4.1.2.
+"restart" and "recover" (to bootie) end the session.
+
+--internal FILE starts the installed Android 4.4 once with the kernel from this
+computer, SHA256 is that of Pre3-34-internal.uImage. --attach FILE talks to the
+installed Android while it runs. Both leave the phone running at the end."""
 import hashlib, os, queue, select, struct, subprocess as sp, sys, threading, time, tty, zlib
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
 out=Path('out/pre3/k34')
-android=None
-if len(sys.argv)==4 and sys.argv[2]=='--android': android=Path(sys.argv[3])
-elif len(sys.argv)!=2: sys.exit('Usage: rib-try34 SHA256 [--android FILE]')
-img=(out/'Pre3-34.uImage').read_bytes()
-if hashlib.sha256(img).hexdigest()!=sys.argv[1]: sys.exit('Hash mismatch')
+android=None;attach=False
+if sys.argv[1:2]==['--attach'] and len(sys.argv)==3: android=Path(sys.argv[2]);attach=True;sys.argv[1]=None
+elif len(sys.argv)==4 and sys.argv[2] in ('--android','--internal'): android=Path(sys.argv[3]);attach=sys.argv[2]=='--internal'
+elif len(sys.argv)!=2: sys.exit('Usage: rib-try34 SHA256 [--android FILE | --internal FILE] | --attach FILE')
+img=(out/('Pre3-34-internal.uImage' if attach else 'Pre3-34.uImage')).read_bytes()
+if sys.argv[1] and hashlib.sha256(img).hexdigest()!=sys.argv[1]: sys.exit('Hash mismatch')
 # bootie hangs on large images. 4033760 bytes worked, 6728608 did not.
 if len(img)>4100000: sys.exit(f'Image too large for bootie: {len(img)} bytes')
 magic,crc,_,size,load,entry,dcrc=struct.unpack_from('>7I',img)
@@ -32,15 +43,17 @@ for item in ('# CONFIG_MTD is not set','CONFIG_MACH_RIB=y'):
     if item not in cfg: sys.exit('Refusing: '+item+' expected')
 kernel=zlib.decompress(img[img.index(b'\x1f\x8b\x08'):],31)
 if '# CONFIG_MMC is not set' not in cfg and (b'rib: refused storage command' not in kernel
-   or '!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg)' not in (out/'msm_sdcc-locked.c').read_text()):
+   or '!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg,' not in (out/'msm_sdcc-locked.c').read_text()):
     sys.exit('Refusing: storage lock missing')
 def mode(): return sp.check_output(['tools/usb'],text=True,timeout=4).strip()
 def ports(): return set(Path('/dev').glob('cu.usbmodem*'))
-devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()
-if len(devices)!=1 or devices[0].split()[2:4]!=['usb','mantaray-bootie'] or mode()!='0830:8051 Pre 3 bootie':
-    sys.exit('The phone is not in bootie')
-before=ports()
-print('novacom exit',sp.run([nv,'boot','mem://'],input=img,timeout=45).returncode,flush=True)
+before=set()
+if sys.argv[1]:
+    devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()
+    if len(devices)!=1 or devices[0].split()[2:4]!=['usb','mantaray-bootie'] or mode()!='0830:8051 Pre 3 bootie':
+        sys.exit('The phone is not in bootie')
+    before=ports()
+    print('novacom exit',sp.run([nv,'boot','mem://'],input=img,timeout=45).returncode,flush=True)
 start=time.monotonic()
 def lines(path,idle):
     """The lines of a file, after "follow" also those added later."""
@@ -57,7 +70,6 @@ def lines(path,idle):
 def session(fd,steps):
     """Send the payload, then one step after the other. True if all worked."""
     home=Path('out/pre3/k44')
-    payload=(home/'payload').read_bytes()
     buf=bytearray();need=0;ready=False;begin=time.monotonic()
     # The Mac drops data if nobody collects it at once.
     inbox=queue.Queue()
@@ -115,17 +127,31 @@ def session(fd,steps):
                     if test('line',head): found=head;break
         return found
     started=False
-    for name in ('kernel.log','android.log'): (home/name).unlink(missing_ok=True)
+    def package(data): return b'%08x'%len(data)+hashlib.sha256(data).hexdigest().encode()+data
+    def hello(seconds,wanted):
+        end=time.monotonic()+seconds
+        while time.monotonic()<end:
+            put(b'\nhello\n')
+            answer=until(lambda n,d:n=='line' and d.startswith(b'RIB34_HELLO'),5)
+            if answer and wanted in answer: return True
+            time.sleep(2)
+        return False
+    if not attach:
+        for name in ('kernel.log','android.log'): (home/name).unlink(missing_ok=True)
     with (home/'serial.log').open('wb',buffering=0) as raw:
-        put(b'A%08x'%len(payload)+hashlib.sha256(payload).hexdigest().encode()+payload)
-        print('payload sent',round(time.monotonic()-begin,1),flush=True)
-        answer=until(lambda n,d:n=='line' and d.startswith(b'RIB34_ANDROID'),60)
-        if not answer or b'error=0' not in answer: return False
+        if attach:
+            if not hello(90,b'internal=1'): print('The installed Android 4.4 does not answer');return False
+        else:
+            put(b'A'+package((home/'payload').read_bytes()))
+            print('payload sent',round(time.monotonic()-begin,1),flush=True)
+            answer=until(lambda n,d:n=='line' and d.startswith(b'RIB34_ANDROID'),60)
+            if not answer or b'error=0' not in answer: return False
         started=True;good=True
         for step in lines(steps,lambda:until(lambda n,d:False,.5)):
             word,_,rest=step.partition(' ')
             if word.startswith('#'): continue
-            if word=='ready': ok=ready or until(lambda n,d:n=='line' and d.startswith(b'RIB34_READY'),240)
+            if word=='ready' and attach: ok=hello(280,b'ready=1');print(round(time.monotonic()-begin,1),'ready' if ok else 'NOT READY',flush=True)
+            elif word=='ready': ok=ready or until(lambda n,d:n=='line' and d.startswith(b'RIB34_READY'),240)
             elif word=='sleep': until(lambda n,d:False,float(rest));ok=True
             elif word=='screen':
                 put(b'screen\n')
@@ -162,6 +188,22 @@ def session(fd,steps):
                 data=until(lambda n,d:n=='output',45)
                 ok=ok and data is not None
                 print((data or b'no report').decode('utf8','replace'),flush=True)
+            elif word in ('restart','recover'):
+                put(step.encode()+b'\n')
+                until(lambda n,d:n=='line' and d.startswith((b'RIB34_RESTART',b'RIB34_RECOVER')),20)
+                return good
+            elif word in ('install','boot44','boot41','compare'):
+                # No sign of life during a transfer, the phone would take it for data.
+                started=word!='boot44'
+                put(step.encode()+b'\n')
+                ok=True
+                if word=='boot44':
+                    ok=bool(until(lambda n,d:n=='line' and d.startswith(b'RIB34_SEND'),20))
+                    if ok: put(package((out/'Pre3-34-internal.uImage').read_bytes()))
+                    started=True
+                end={'install':b'RIB34_INSTALL','compare':b'RIB34_DONE'}.get(word,b'RIB34_BOOT')
+                answer=ok and until(lambda n,d:n=='line' and d.startswith(end),240)
+                ok=bool(answer) and (word=='compare' or b' ok=1' in answer)
             elif word=='run':
                 put(step.encode()+b'\n')
                 data=until(lambda n,d:n=='output',45)
@@ -172,6 +214,7 @@ def session(fd,steps):
                 ok=until(lambda n,d:n=='line' and d.startswith(b'RIB34_DONE'),20)
             if not ok: print('FAILED:',step,flush=True);good=False
             # Without a started Android only the fixed steps still make sense.
+        if attach: return good
         put(b'restart\n')
         until(lambda n,d:n=='line' and d.startswith(b'RIB34_RESTART'),20)
     return good

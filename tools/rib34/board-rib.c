@@ -548,7 +548,10 @@ static DEFINE_TIMER(rib_test_timer, rib_test_over, 0, 0);
 /* "alive" in rib_test.c: a running Android asks for more time. */
 void rib_test_alive(unsigned seconds)
 {
-	mod_timer(&rib_test_timer, jiffies + seconds * HZ);
+	if (seconds)
+		mod_timer(&rib_test_timer, jiffies + seconds * HZ);
+	else
+		del_timer(&rib_test_timer);
 }
 
 void __init rib_sound_init(void);

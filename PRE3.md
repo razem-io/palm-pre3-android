@@ -349,6 +349,8 @@ pcm1 (41015622a97dd9691b926ae613282810886c76fedad8dd3f636777cb373a5091) meldete 
 
 ### Installation im internen Speicher
 
+Seit dem Abend des 19.12.2026 startet Android 4.4, siehe „Android 4.4 fest installiert“. Android 4.1.2 liegt weiter daneben. Dieser Abschnitt beschreibt 4.1.2.
+
 Seit dem 19.12.2026 startet Android 4.1.2 aus dem internen Speicher. Der Nutzer hat das Löschen des webOS-Medienbereichs freigegeben. Der Kernel lässt Schreibzugriffe nur auf /boot und diesen Bereich zu. `tools/test-rib-storage` probt die Installation an einer Kopie und vergleicht die übrigen Bereiche Byte für Byte.
 
 Eine neue Version zuerst mit `--allow-install` aus dem RAM starten und testen. `install` behält die Daten. Danach `recover`, ein Start mit `--internal --allow-install`, `boot-android` und `webos` für den Neustart. `storage` nicht direkt vor `install` aufrufen. Der dabei absichtlich abgelehnte Schreibzugriff lässt das nächste fsync fehlschlagen. Ohne Neustart verbindet `tools/pre3-cycle system SHA256 --attach --stay`.
@@ -377,7 +379,7 @@ Image `ed450881284d35517563fa6b6a82c37d42541a6b788aa2b6044b55a379e72b2e` schlief
 
 Ziel ist Android 4.4. Grundlage ist der 3.4.82-Kernel der Xperia-Telefone von 2011 (`pre3-kernel34.lock`), die denselben Chip MSM7x30 haben. `tools/rib-kernel34` baut daraus ein Testimage, `tools/rib34/` enthält die Platinendatei, die Konfiguration und das erste Programm. `tools/rib-try34 SHA256` startet es einmal aus dem RAM, wenn das Telefon in bootie ist.
 
-Das Image kann nicht auf den internen Speicher schreiben: `tools/rib34/mmc-lock.h` lässt nur eine feste Liste lesender Befehle an den Chip, alle Laufwerke sind schreibgeschützt. `rib-try34` startet kein Image ohne diese Sperre. Nach 90 Sekunden startet es selbst neu, danach kommt das installierte Android.
+`tools/rib34/mmc-lock.h` lässt nur eine feste Liste von Befehlen an den Chip des internen Speichers. Schreiben ist nach dem Start gesperrt. Freigeschaltet erreicht es nur `/boot`, den Platz von Android 4.4 und den Datenbereich. `cc -o /tmp/t tools/test-rib-mmc-lock.c && /tmp/t` prüft die Grenzen auf dem Mac. `rib-try34` startet kein Image ohne diese Sperre. Nach 90 Sekunden startet es selbst neu, danach kommt das installierte Android.
 
 Erster Start am 19.12.2026 mit Image `392b6d0a5958a36cfa36fe9a9c717b953e4f29e46beb32127c162d1a125564f8`: Linux 3.4.82 meldete sich über USB. 458 MB Arbeitsspeicher, Modemverbindung, Takt- und Spannungssteuerung, Modemuhr und USB mit 480 Mbit/s arbeiten. Das Telefon kehrte selbst ins installierte Android zurück.
 
@@ -416,6 +418,45 @@ Fallen:
 - Ab Android 4.4 bekommt SurfaceFlinger eigene Puffer über einen anderen Prozess zurück. Das Grafikspeichermodul muss sie dann neu einblenden, sonst fehlen die Vorschaubilder.
 - Palms wpa_supplicant 0.6.10 kennt die Befehle von 4.4 nicht (`IFNAME=`, `BSS RANGE=`). `rib-signal.c` übersetzt sie, `tools/test-rib-signal` prüft das ohne Telefon.
 - Der AR6003 hat keinen beschriebenen OTP-Speicher. ath6kl überspringt ihn und startet die Firmware an der festen Adresse `0x945d00`.
+
+#### Android 4.4 fest installiert
+
+Seit dem 19.12.2026 startet das Telefon Android 4.4.2 mit Linux 3.4 aus dem internen Speicher. Android 4.1.2 wurde nicht überschrieben.
+
+| Bereich (Sektoren) | Inhalt |
+|---|---|
+| 1067648 bis 1133183 | `/boot`: Kernel von webOS, 4.1.2 (`uImage-rib`) und 4.4 (`uImage-rib44`). Der Link `uImage` wählt aus. |
+| 3099392 bis 3623679 | Android 4.1.2, für Linux 3.4 gesperrt |
+| 3623680 bis 4147967 | Android 4.4: Kopf mit Prüfsumme, Zähler der Startversuche, System |
+| 4147968 bis 14437119 | gemeinsames Dateisystem für Daten. 4.1.2 nutzt es direkt, 4.4 nur den Ordner `android44`. |
+
+**Notausgang:** Jeder Start zählt, bis Android bereit ist. Nach drei unfertigen Starts, oder wenn das System fehlt, schaltet `tools/rib34/internal.h` auf 4.1.2 zurück. Hängt der Start, löst nach 300 Sekunden ein Zeitgeber den Neustart aus. Bleibt der Kernel hängen, bevor sein erstes Programm läuft, wird nicht gezählt.
+
+`tools/rib-kernel34` baut zwei Images mit demselben Kernel: `Pre3-34.uImage` für Tests aus dem RAM und `Pre3-34-internal.uImage` für das installierte System. Neue Version aufspielen:
+
+1. `tools/rib-try34 --attach DATEI` mit `recover` bringt das laufende 4.4 in den Bootloader.
+2. `tools/rib-try34 SHA256 --android DATEI` mit `ready`, `install`, `boot44`, `restart`. Ändert sich nur der Kernel, reicht `boot44` im laufenden System.
+
+`tools/rib-try34 SHA256 --internal DATEI` startet das installierte System mit einem Kernel vom Mac, ohne `/boot` zu ändern. `boot41` stellt auf 4.1.2 um. `compare` nennt Prüfsummen der Bereiche, die sich nicht ändern dürfen, und versucht drei verbotene Schreibzugriffe. `install` immer vor `compare`: Nach abgelehnten Schreibzugriffen meldete die nächste Installation einen Fehler, obwohl die Daten stimmten.
+
+**Über USB hat der angeschlossene Computer volle Rechte auf dem Telefon**, ohne Rückfrage und auch bei gesperrtem Bildschirm (`run BEFEHL`). Das ist für die Entwicklung gedacht.
+
+Geprüft am 19.12.2026 mit System `49bb4d63b3d787ba3a4b6675bfeceed6836f0035ea9714add794e845ff60f226` und Kernel `3813ac352cf2494aaf891153e9d59ce45ea542c90ecdae0633cc593fda3a3a64`:
+
+- Vom Neustart bis zum USB-Signal 18 Sekunden, nach rund 30 Sekunden ist Android bereit. Daten überleben den Neustart, das Dateisystem wird beim Herunterfahren sauber abgemeldet.
+- Das WLAN verbindet sich nach dem Start und nach zwei Schlafphasen innerhalb weniger Sekunden. Beim ersten Start wurde das in 4.1.2 gespeicherte Netz übernommen.
+- Vorher schlief das Telefon knapp 29 Minuten. Der Nutzer weckte es mit der Einschalttaste.
+- Drei vorgetäuschte Fehlstarts führten von selbst zu Android 4.1.2.
+- Partitionstabelle, bootie, LVM-Angaben und Android 4.1.2 sind nach Installation und Betrieb unverändert.
+
+Fallen:
+
+- Android schaltet das WLAN schon beim Start ein. Wird der Chip erst danach geladen, bleibt es ohne Verbindung.
+- In `/boot` ist kein Platz für zwei neue Kernel. `boot44` stellt deshalb zuerst auf 4.1.2 um und ersetzt dann die Datei.
+- Android wartet beim Herunterfahren nur auf Laufwerke unter `/dev/block`.
+- Das Dateisystem meldet, dass eine Prüfung mit e2fsck fällig ist. Sie ist noch nicht gelaufen.
+
+Nicht geprüft: Start ohne USB-Kabel, Ausschalten und Wiedereinschalten, Verbrauch im Alltag.
 
 #### Akku und Laden
 
@@ -486,7 +527,7 @@ Fallen:
 | Teil | Stand in 3.4 |
 | --- | --- |
 | Ton | Lautsprecherweg läuft bis in den Codec, stumm geprüft; Mikrofon und Kopfhörer fehlen |
-| Interner Speicher | liest, Schreiben gesperrt |
+| Interner Speicher | liest und schreibt, nur in den Bereichen von Android 4.4 |
 | Grafikchip | läuft, Android 4.4 zeichnet mit dem Adreno 205 |
 | WLAN | ath6kl läuft; am 19.12.2026 mit dem gespeicherten Netz verbunden, kein Paketverlust (4 Pings zum Router, 3 ins Internet), Browser lädt eine HTTPS-Seite |
 | Tastatur, PM8058 | läuft, alle 35 Tasten ohne Finger geprüft |

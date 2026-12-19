@@ -1,5 +1,6 @@
 #!/bin/bash
-# Pack Android 4.4.2 for the 3.4 test image. Runs only from RAM.
+# Pack Android 4.4.2 for Linux 3.4. The same package runs from RAM and, once
+# installed, from the internal storage with init.internal.rc.
 # RIB_SOFT=1 draws with the CPU instead of the graphics chip.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,12 +26,18 @@ s=s.replace('    critical\n','')
 # A kernel error in one program should stay readable instead of a restart.
 s=s.replace('panic_on_oops 1','panic_on_oops 0')
 (d/'init.rc').write_text(s)
-(d/'init.rib.rc').write_text('''on init
-    mkdir /mnt/media_rw/sdcard 0700 media_rw media_rw
-    mkdir /storage/sdcard 0770 system sdcard_rw
-    export EXTERNAL_STORAGE /storage/sdcard
-    symlink /storage/sdcard /sdcard
-    symlink /storage/sdcard /mnt/sdcard
+rc='''on init
+    # Photos and downloads lie in /data/media, as on phones without a card.
+    mkdir /mnt/shell 0700 shell shell
+    mkdir /mnt/shell/emulated 0700 shell shell
+    mkdir /storage 0755 root root
+    mkdir /storage/emulated 0555 root root
+    export EXTERNAL_STORAGE /storage/emulated/legacy
+    export EMULATED_STORAGE_SOURCE /mnt/shell/emulated
+    export EMULATED_STORAGE_TARGET /storage/emulated
+    symlink /mnt/shell/emulated/0 /storage/emulated/legacy
+    symlink /storage/emulated/legacy /sdcard
+    symlink /storage/emulated/legacy /mnt/sdcard
 
 on early-init
     mount debugfs debugfs /sys/kernel/debug
@@ -90,13 +97,40 @@ service awake /system/bin/sh /system/bin/svc power stayon true
     disabled
     oneshot
 
+service sdcard /system/bin/sdcard -u 1023 -g 1023 -l /data/media /mnt/shell/emulated
+    class main
+    oneshot
+
 service riblog /system/bin/logcat -v threadtime -f /data/rib-log
     class core
 
 service ribtouch /system/rib/ld --library-path /system/rib/lib /system/rib/touch
     class main
     setenv TP_CONFIG /system/rib/panel.xml
-''')
+'''
+(d/'init.rib.rc').write_text(rc)
+# Installed: /data and /cache are there already, the phone may sleep and make
+# noise, and nothing keeps a log. Android remembers that Wi-Fi is on and wants
+# the chip long before it has finished starting.
+for part in ('''on fs
+    mount tmpfs tmpfs /data mode=0771,uid=1000,gid=1000
+    mount tmpfs tmpfs /cache mode=0770,uid=1000,gid=2001
+
+''','''    # The host wants to talk to the phone. "nap" lets go of this lock.
+    write /sys/power/wake_lock rib-test
+''','''    # Sound runs, but the speaker stays off until this file is gone.
+    write /data/rib-mute 1
+''','''    start awake
+''','''service riblog /system/bin/logcat -v threadtime -f /data/rib-log
+    class core
+
+'''):
+    assert rc.count(part)==1,part
+    rc=rc.replace(part,'')
+load='    write /sys/kernel/rib_wifi 1\n'
+assert rc.count(load)==1 and rc.count('\non boot\n')==1
+rc=rc.replace(load,'').replace('\non boot\n','\non boot\n'+load)
+(d/'init.internal.rc').write_text(rc)
 soft=os.environ.get('RIB_SOFT')=='1'
 (d/'default.prop').write_text(('ro.kernel.qemu=1\nro.kernel.qemu.gles=0\n' if soft else 'ro.opengles.version=131072\n')+'''ro.secure=1
 ro.debuggable=0
@@ -114,6 +148,26 @@ persist.sys.timezone=Europe/Berlin
 debug.sf.nobootanimation=1
 ''')
 PY
+# Android's own definition of the shared storage says "card". One attribute
+# changes: primary (0x0101046b) becomes emulated (0x0101046d).
+python3 - "$out" <<'PY'
+import io,struct,sys,tarfile,zipfile
+from pathlib import Path
+with tarfile.open('out/pre3/api19/files.tar') as t:
+    name=next(m for m in t.getnames() if m.endswith('framework/framework-res.apk'))
+    z=zipfile.ZipFile(io.BytesIO(t.extractfile(name).read()))
+with (Path(sys.argv[1])/'framework-res.apk').open('wb') as f, zipfile.ZipFile(f,'w') as n:
+    for i in z.infolist():
+        data=z.read(i)
+        if i.filename=='res/xml/storage_list.xml':
+            a,b=struct.pack('<I',0x0101046b),struct.pack('<I',0x0101046d)
+            assert data.count(a)==1 and b not in data
+            data=data.replace(a,b)
+        e=zipfile.ZipInfo(i.filename,i.date_time);e.compress_type=i.compress_type;e.external_attr=i.external_attr
+        # Uncompressed files start at multiples of four, Android maps them.
+        if not i.compress_type: e.extra=bytes(-(f.tell()+30+len(i.filename.encode()))%4)
+        n.writestr(e,data)
+PY
 docker run --network none --rm -e RIB_SOFT="${RIB_SOFT:-}" -v "$PWD/out/pre3:/guest:ro" -v "$PWD/tools:/src:ro" -v "$PWD/$out:/out" webos-android:boot16 bash -ec '
 mkdir /tree; cd /tree
 tar xf /guest/api19/files.tar
@@ -127,6 +181,7 @@ echo "rdump /media/audio media"
 for a in DefaultContainerService DownloadProvider ExternalStorageProvider FusedLocation InputDevices Keyguard Launcher2 MediaProvider ProxyHandler Settings SettingsProvider SharedStorageBackup Shell SystemUI VpnDialogs; do
     for e in apk odex; do echo "dump /priv-app/$a.$e priv-app/$a.$e"; done; done
 } | debugfs -f - /guest/api19/system.img >/dev/null 2>&1
+cp /out/framework-res.apk framework/framework-res.apk
 test -s priv-app/Launcher2.odex -a -s app/Browser.odex
 # No camera, position, sensors, Bluetooth or microphone here.
 sed -i -E "/hardware.(camera|location|sensor|bluetooth|microphone)/d" etc/permissions/handheld_core_hardware.xml
@@ -173,7 +228,7 @@ printf "device.internal = 1\ntouch.deviceType = touchScreen\ntouch.orientationAw
 cp /guest/rib-keypad.kl /guest/gpio-keys.kl usr/keylayout/
 cp /guest/rib-keypad.kcm usr/keychars/
 r=/guest/k44/ramdisk
-cp -a $r/{init,init.rc,init.rib.rc,init.environ.rc,default.prop,ueventd.rc,sepolicy,file_contexts,property_contexts,seapp_contexts} rib/root/
+cp -a $r/{init,init.rc,init.rib.rc,init.internal.rc,init.environ.rc,default.prop,ueventd.rc,sepolicy,file_contexts,property_contexts,seapp_contexts} rib/root/
 mkdir rib/root/sbin rib/root/data rib/root/cache
 cp -a $r/sbin/{ueventd,healthd} rib/root/sbin/
 test -L rib/root/sbin/ueventd

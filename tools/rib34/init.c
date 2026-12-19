@@ -1,5 +1,6 @@
-/* First program of the 3.4 test image: report over USB, then restart.
- * The kernel sends no writing command to the internal storage (mmc-lock.h). */
+/* First program on Linux 3.4. The test image reports over USB, then restarts;
+ * it does not write to the internal storage unless the host asks to install.
+ * With the file /rib-internal it starts the installed Android instead. */
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <poll.h>
@@ -18,6 +19,7 @@
 #include <unistd.h>
 
 #define LIFETIME 100
+static int internal;
 
 static double now(void){
     struct timespec t;
@@ -88,6 +90,12 @@ int main(void){
     close(open("/input.log",O_WRONLY|O_CREAT|O_TRUNC,0600));
     int events=open("/input.log",O_RDONLY|O_CLOEXEC);
     mount("debugfs","/sys/kernel/debug","debugfs",0,NULL);
+    internal=!access("/rib-internal",F_OK);
+    if(internal){
+        restart_after(300);
+        internal_start();
+        run_android(-1);
+    }
     while(now()-start<LIFETIME){
         if(fd<0){
             unsigned a,b;

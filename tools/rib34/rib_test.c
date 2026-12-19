@@ -5,7 +5,7 @@
  * "column <0-6> <0|1>" for the keyboard. 1 turns the pull-up of that line into
  * a pull-down, so the line really goes low and everything behind it works as
  * with a pressed key. Nothing is driven, a real key still wins.
- * "alive <1-600>" sets when the phone restarts by itself.
+ * "alive <1-600>" sets when the phone restarts by itself, 0 stops that.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -66,7 +66,7 @@ static ssize_t test_write(struct file *file, const char __user *from,
 		rc = press_pin(n, down);
 	else if (sscanf(text, "column %u %d", &n, &down) == 2)
 		rc = press_column(n, down);
-	else if (sscanf(text, "alive %u", &n) == 1 && n && n <= 600) {
+	else if (sscanf(text, "alive %u", &n) == 1 && n <= 600) {
 		rib_test_alive(n);
 		rc = 0;
 	}

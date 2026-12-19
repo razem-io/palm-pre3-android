@@ -1,7 +1,35 @@
-/* Read-only lock for the internal storage, used inside msm_sdcc.c.
- * Only commands on this list ever reach the chip. Everything that could
- * change contents or lasting settings fails before it is sent. */
-static int rib_mmc_allowed(unsigned opcode, unsigned arg)
+/* Lock for the internal storage, used inside msm_sdcc.c. Only commands on
+ * this list ever reach the chip. Writing fails before it is sent, unless it
+ * was switched on (rib_mmc_write) and the whole write lies in one of the
+ * three areas of Android 4.4. The boot loader, the device's identity, the
+ * modem, webOS and the installed Android 4.1.2 stay out of reach. */
+#define RIB_BOOT_START	1067648U	/* /boot, p14 */
+#define RIB_BOOT_END	1133184U
+#define RIB_SLOT_START	3623680U	/* second half of the system area */
+#define RIB_SLOT_END	4147968U
+#define RIB_DATA_START	4147968U	/* file system for user data */
+#define RIB_DATA_END	14437120U
+
+static int rib_mmc_write;
+
+static int rib_mmc_inside(unsigned first, unsigned count)
+{
+	static const unsigned area[][2] = {
+		{ RIB_BOOT_START, RIB_BOOT_END },
+		{ RIB_SLOT_START, RIB_SLOT_END },
+		{ RIB_DATA_START, RIB_DATA_END },
+	};
+	unsigned i;
+
+	for (i = 0; i < sizeof(area) / sizeof(*area); i++)
+		if (count && first >= area[i][0] && first < area[i][1] &&
+		    count <= area[i][1] - first)
+			return 1;
+	return 0;
+}
+
+/* count: blocks of 512 bytes that follow, 0 for anything else. */
+static int rib_mmc_allowed(unsigned opcode, unsigned arg, unsigned count)
 {
 	switch (opcode) {
 	case 0: case 1: case 2: case 3: case 5: case 7: case 8: case 9:
@@ -10,6 +38,8 @@ static int rib_mmc_allowed(unsigned opcode, unsigned arg)
 	case 19: case 21: case 23:	/* bus test, tuning, block count */
 	case 41: case 52: case 55:	/* probing for SD and SDIO cards */
 		return 1;
+	case 24: case 25:		/* write one block, write many blocks */
+		return rib_mmc_write && rib_mmc_inside(arg, count);
 	case 6:
 		/* SWITCH "write byte" for settings lost at power off:
 		 * erase group size, bus width, timing, power class. */

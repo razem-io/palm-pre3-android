@@ -4,6 +4,8 @@
 static int tests,passed;
 static int check(int ok){tests++;passed+=!!ok;return ok;}
 static int command(const char *s){
+    /* Only the test image restarts when the host falls silent. */
+    if(internal&&!strncmp(s,"alive",5))return 0;
     int f=open("/sys/kernel/debug/rib_test",O_WRONLY|O_CLOEXEC);
     int bad=f<0||write(f,s,strlen(s))!=(ssize_t)strlen(s)?errno?errno:1:0;
     if(f>=0)close(f);

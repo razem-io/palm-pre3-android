@@ -1,17 +1,23 @@
 #!/bin/bash
-# Inside the 3.4 tree: no writing command may reach the internal storage.
+# Inside the 3.4 tree: writing commands reach only Android's own areas of the
+# internal storage, and only after they were allowed (mmc-lock.h).
 set -euo pipefail
 f=drivers/mmc/host/msm_sdcc.c
 cmp -s /rib34/mmc-lock.h drivers/mmc/host/rib-mmc-lock.h || cp /rib34/mmc-lock.h drivers/mmc/host/rib-mmc-lock.h
 if ! grep -q rib_mmc_allowed $f; then
 perl -0pi -e '
 $a = s/static void\nmsmsdcc_request\(struct mmc_host \*mmc, struct mmc_request \*mrq\)\n\{\n\tstruct msmsdcc_host \*host = mmc_priv\(mmc\);\n\tunsigned long\t\tflags;\n\tint retries = 5;\n/#include "rib-mmc-lock.h"
+module_param(rib_mmc_write, int, 0600);
 
 $&
 	if (host->pdev_id == 2 &&
-	    (!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg) ||
+	    (!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg,
+			      mrq->data && mrq->data->blksz == 512 ?
+			      mrq->data->blocks : 0) ||
 	     (mrq->data && (mrq->data->flags & MMC_DATA_WRITE) &&
-	      mrq->cmd->opcode != MMC_BUS_TEST_W))) {
+	      mrq->cmd->opcode != MMC_BUS_TEST_W &&
+	      mrq->cmd->opcode != MMC_WRITE_BLOCK &&
+	      mrq->cmd->opcode != MMC_WRITE_MULTIPLE_BLOCK))) {
 		printk(KERN_ERR "rib: refused storage command %u %08x\\n",
 		       mrq->cmd->opcode, mrq->cmd->arg);
 		mrq->cmd->error = -EROFS;
@@ -25,10 +31,5 @@ $&
 /;
 die "mmc lock" unless $a == 1;
 ' $f
-perl -0pi -e '
-$a = s/(static inline int mmc_blk_readonly\(struct mmc_card \*card\)\n\{\n\treturn )/${1}1 || /;
-die "read only disk" unless $a == 1;
-' drivers/mmc/card/block.c
 fi
-grep -q '!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg)' $f
-grep -q 'return 1 || mmc_card_readonly' drivers/mmc/card/block.c
+grep -q '!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg,$' $f
