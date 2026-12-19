@@ -19,6 +19,7 @@ cd /ath/host/os/linux
 cd /build
 export ATH_SRC_BASE=/ath/host ATH_BUS_SUBTYPE=linux_sdio ATH_HIF_TYPE=sdio ATH_OS_SUB_TYPE=linux_2_6 ATH_INIT_MODE_DRV_ENABLED=yes ATH_AR600x_SD32_XXX=yes
 opts=(LDFLAGS_BUILD_ID= KCFLAGS="-mno-unaligned-access -std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie" HOSTCFLAGS="-O2 -fcommon")
+yes "" | make oldconfig >/dev/null
 make -j8 "${opts[@]}" modules_prepare
 make -j8 -k "${opts[@]}" M=/ath/host/os/linux modules
 # Merge old tentative definitions, then allocate them in .bss. Linux

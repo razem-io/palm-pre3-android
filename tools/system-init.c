@@ -474,6 +474,12 @@ static void resident(pid_t touch){
     while(access("/data/pre3-ready",F_OK))sleep(1);
     kill(boot_guard,SIGKILL);kill(system_guard,SIGKILL);
     puts("PRE3_RESIDENT");
+    /* Earlier versions left the screen on while charging. Undo that once. */
+    if(access("/data/rib-awake",F_OK)){
+        run((char *[]){"/system/bin/setprop","sys.rib.awake","0",NULL});
+        int fd=open("/data/rib-awake",O_WRONLY|O_CREAT,0600);
+        if(fd>=0)close(fd);
+    }
     if(!access("/system/rib/ar6000.ko",R_OK)&&!fork())wireless();
     control(touch,1);
 }
@@ -495,6 +501,11 @@ static void observe(void){
     }
     if(real && !fork())clock_keep();
     if(real && internal){resident(touch);recover();}
+    if(!fork()){
+        while(access("/data/pre3-ready",F_OK))sleep(1);
+        run((char *[]){"/system/bin/setprop","sys.rib.awake","1",NULL});
+        _exit(0);
+    }
     sleep(5);
     if(real)printf("PRE3_EARLY panel=%d\n",!access("/sys/class/input/event3",F_OK));
     if(real && !fork())count_contacts();

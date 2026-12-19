@@ -32,4 +32,8 @@ s=s.replace(a,a+'''
             return A_ERROR;
         }
     }''')
+# Keep the powered chip through system sleep instead of refusing to sleep.
+a='        return -EBUSY; /* Hack for kernel in order to support deep sleep and wow */'
+assert s.count(a)==1
+s=s.replace(a,'        return sdio_set_host_pm_flags(func, MMC_PM_KEEP_POWER);')
 p.write_text(s)

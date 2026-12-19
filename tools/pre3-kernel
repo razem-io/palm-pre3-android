@@ -96,6 +96,12 @@ if test "$MODE" != kernel; then
         # Android 4.1 Java opens AF_INET6 sockets even for IPv4 hosts. SIT
         # stays off because it would change struct sk_buff for ar6000.ko.
         sed -i "s/^# CONFIG_IPV6 is not set/CONFIG_IPV6=y\n# CONFIG_IPV6_SIT is not set/" .config
+        # The Wi-Fi driver talks to its chip while going to sleep. Those answers
+        # are handled before the bus stops, so they must not cancel the sleep.
+        sed -i "/^msmsdcc_runtime_suspend/,/^}/s/^\(\t*\)mmc->ops->set_ios(host->mmc, &host->mmc->ios);/&\n\1wake_unlock(\&host->sdio_suspend_wlock);/" drivers/mmc/host/msm_sdcc.c
+        sed -n "/^msmsdcc_runtime_suspend/,/^}/p" drivers/mmc/host/msm_sdcc.c | grep -q "wake_unlock(&host->sdio_suspend_wlock);"
+        # Android decides when the phone sleeps. Drivers hold wake locks.
+        sed -i "s/^# CONFIG_WAKELOCK is not set/CONFIG_WAKELOCK=y\nCONFIG_WAKELOCK_STAT=y\nCONFIG_USER_WAKELOCK=y\nCONFIG_EARLYSUSPEND=y\n# CONFIG_CONSOLE_EARLYSUSPEND is not set\nCONFIG_FB_EARLYSUSPEND=y/" .config
         arm-linux-gnueabi-gcc $flags -DSYSTEM_TEST -static -s -Os -Wall -o /ram/init /system-init.c
     else
         rm /ram/launch
@@ -122,7 +128,7 @@ if test "$STAGE" = system; then bash /rib-gpu /semc; fi
 yes "" | make oldconfig > /out/oldconfig.log
 cp .config /out/$MODE.config
 if test "$STAGE" != base; then grep -qx CONFIG_USB_G_SERIAL=y .config; fi
-if test "$STAGE" = system; then grep -qx CONFIG_GENLOCK_MISCDEVICE=y .config; grep -qx CONFIG_MSM_KGSL_GPUMMU=y .config; grep -qx CONFIG_IPV6=y .config; grep -qx "# CONFIG_IPV6_SIT is not set" .config; fi
+if test "$STAGE" = system; then grep -qx CONFIG_USER_WAKELOCK=y .config; grep -qx CONFIG_FB_EARLYSUSPEND=y .config; grep -qx CONFIG_GENLOCK_MISCDEVICE=y .config; grep -qx CONFIG_MSM_KGSL_GPUMMU=y .config; grep -qx CONFIG_IPV6=y .config; grep -qx "# CONFIG_IPV6_SIT is not set" .config; fi
 grep -qx CONFIG_MACH_RIB=y .config
 if test "$MODE" != kernel; then
     grep -qx CONFIG_VMSPLIT_2G=y .config

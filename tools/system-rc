@@ -13,13 +13,24 @@ services={'vold','ueventd','servicemanager','surfaceflinger','zygote','installd'
 parts=re.split(r'(?=^(?:service |on ))',s,flags=re.M)
 s=''.join(part for part in parts if not part.startswith('service ') or part.split()[1] in services)
 s=re.sub(r'^    start (console|adbd)$','',s,flags=re.M)
-# Keep the independent RAM reboot timer awake even after display timeout.
-s=re.sub(r'^    (?:restorecon_recursive |(?:chmod|chown) .* /sys/power/state).*$', '',s,flags=re.M)
+s=re.sub(r'^    restorecon_recursive .*$', '',s,flags=re.M)
 s+='\non property:sys.boot_completed=1\n    write /data/pre3-ready 1\n'
 s=s.replace('    critical\n','')
-s+='''    start awake
+s+='''    chown system system /sys/class/leds/lcd/brightness
+    chown system system /sys/class/leds/keypad/brightness
+
+# The screen stays on only during a test from RAM.
+on property:sys.rib.awake=1
+    start awake
+
+on property:sys.rib.awake=0
+    start ribsleep
 
 service awake /system/bin/sh /system/bin/svc power stayon usb
+    disabled
+    oneshot
+
+service ribsleep /system/bin/sh /system/bin/svc power stayon false
     disabled
     oneshot
 
