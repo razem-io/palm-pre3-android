@@ -32,5 +32,9 @@ for scan in [11,*range(16,26),*range(30,39),*range(44,53)]:
 assert ''.join(mapping[c] for c in ['AT',*'ERTDFGXCV'])=='0123456789'
 assert ''.join(mapping[c] for c in 'AOUSNI')=='äöüß?)'
 assert re.search(r'^key +100 +ALT_RIGHT',kl,re.M)
+# The power key switches the screen. Opening the slider wakes it.
+power,count=re.subn(r'^key +107 +\w+.*$','key 107 POWER WAKE',kl,flags=re.M)
+assert count==1
+(out/'gpio-keys.kl').write_text(power+'\nkey 247 BUTTON_16 WAKE\n')
 (out/'rib-keypad.kl').write_text(kl+'\nkey 246 SYM\n')
 (out/'rib-keypad.kcm').write_text(kcm)

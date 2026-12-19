@@ -38,6 +38,7 @@ cp /guest/gfx/gralloc.msm7x30.so rib/
 cp /guest/adreno/yamato_p{m4,fp}.fw etc/firmware/
 cp /guest/gfx/gpu-test rib/
 chmod 755 rib/gpu-test
+cp /guest/gfx/lights.msm7x30.so lib/hw/
 cp -R /guest/stock/lib/firmware/ath6k etc/firmware/
 cp /guest/ath-ram.bin etc/firmware/ath6k/token_bdata.SD32.bin
 # Keep the unmatched stock module out of the image. Only accept rebuilt drivers.
@@ -54,6 +55,7 @@ printf "device.internal = 1\ntouch.deviceType = touchScreen\ntouch.orientationAw
 # Retain the physical Alt key. Android supplies on-screen Back and Home.
 cp /guest/rib-keypad.kl usr/keylayout/
 cp /guest/rib-keypad.kcm usr/keychars/
+cp /guest/gpio-keys.kl usr/keylayout/
 : >etc/vold.fstab
 for app in Launcher2 SettingsProvider SystemUI Settings PackageInstaller LatinIME MediaProvider; do
     for ext in apk odex; do echo dump /app/$app.$ext app/$app.$ext; done

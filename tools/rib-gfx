@@ -40,5 +40,6 @@ sed "s/|MAP_LOCKED//" /s/qcom-display/libgralloc/ashmemalloc.cpp >ashmemalloc.cp
 g=/s/qcom-display/libgralloc
 printf "extern \"C\" { extern void *__dso_handle __attribute__((visibility(\"hidden\"))); void *__dso_handle = &__dso_handle; }\n" >dso.cpp
 arm-linux-gnueabi-g++ -Iinclude -I$g -I/s/qcom-display/libgenlock $inc $flags -std=gnu++98 -fpermissive -w -fno-rtti -fno-threadsafe-statics -fPIC -shared -DNO_HW_VSYNC "-DASHMEM_CACHE_FLUSH_RANGE=_IO(0x77,11)" -DLOG_TAG=\"gralloc\" -Wl,-soname,gralloc.msm7x30.so -o gralloc.msm7x30.so $g/{gralloc,mapper,alloc_controller,pmemalloc,pmem_bestfit_alloc}.cpp gpu.cpp ashmemalloc.cpp framebuffer.cpp dso.cpp $link -L. -lgenlock -lGLESv1_CM -lhardware -lutils -lcutils -llog -lstdc++ -lc -lgcc
-for f in gpu-test libgenlock.so gralloc.msm7x30.so; do arm-linux-gnueabi-readelf -d $f | grep NEEDED; done
+arm-linux-gnueabi-gcc $inc $flags -std=gnu99 -Wall -fPIC -shared -Wl,-soname,lights.msm7x30.so -o lights.msm7x30.so /src/rib-lights.c $link -lc -lgcc
+for f in gpu-test libgenlock.so gralloc.msm7x30.so lights.msm7x30.so; do arm-linux-gnueabi-readelf -d $f | grep NEEDED; done
 '
