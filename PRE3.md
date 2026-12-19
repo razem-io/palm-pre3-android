@@ -454,7 +454,7 @@ Der Kernel richtet den Prozessor nach dem Schlaf außerdem so ein wie Palms Kern
 
 Geprüft am 19.12.2026 mit Image `91c2d78db9a7950727bf21efd717474b0b51b89d46e0b00cba08f9af4c1316ae`: 14 Läufe von 10 bis 30 Sekunden hintereinander, ohne Absturz. Die neue WLAN-Sperre wurde in den ersten acht neunmal gebraucht. Das Display geht 0,1 Sekunden nach dem Tastendruck an. In sechs gemessenen Läufen antwortete der Router nach höchstens rund sieben Sekunden wieder.
 
-Offen: Nach drei der ersten acht Läufe kam auf die WLAN-Prüfung innerhalb einer Minute keine Antwort, danach ging es von selbst wieder. Der Grund ist unbekannt. Beim Aufwachen meldet der Kernel `rib: touch supply failed`. Nicht geprüft sind ein echter Finger nach dem Aufwachen, Wecken durch Tastatur oder Wecker, lange Schlafzeiten und der Verbrauch.
+Offen: Nach drei der ersten acht Läufe kam auf die WLAN-Prüfung innerhalb einer Minute keine Antwort, danach ging es von selbst wieder. Der Grund ist unbekannt. Beim Aufwachen meldet der Kernel `rib: touch supply failed`; der Touchscreen reagiert nach dem Schlafen trotzdem, das bestätigte der Nutzer am 19.12.2026. Nicht geprüft sind Wecken durch Tastatur oder Wecker, lange Schlafzeiten und der Verbrauch.
 
 #### Protokoll nach einem Absturz
 
@@ -492,7 +492,7 @@ Fallen:
 | Tastatur, PM8058 | läuft, alle 35 Tasten ohne Finger geprüft |
 | Display nt35560 | läuft mit 60 Bildern pro Sekunde, Testbild am Telefon bestätigt |
 | Displaylicht LM3528 | Palms Treiber läuft, geht zum Schlafen aus und danach wieder an |
-| Schlafmodus | läuft, das WLAN kommt danach zurück; Touch nach dem Aufwachen und Verbrauch nicht geprüft |
+| Schlafmodus | läuft, das WLAN kommt danach zurück; Touch nach dem Aufwachen vom Nutzer bestätigt, Verbrauch nicht geprüft |
 | Tastenlicht LM8502 | eigener kurzer Treiber `rib_keylight.c`: leuchtet beim Öffnen des Schiebers und beim Tippen, geht nach 10 Sekunden aus. Mit künstlichem Tastendruck am 19.12.2026 geprüft |
 | Helligkeit | Android 4.4 regelt die Beleuchtung über `lights.rib.so`; fünf Stufen von 8 bis 100 Prozent geprüft |
 | Touch | eigener kleiner Empfänger statt Palms serieller Treiber, mit nachgebildetem Finger geprüft |
