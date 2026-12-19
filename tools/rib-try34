@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Start the 3.4 test image once from RAM and save its report. Never flashes.
+
+The phone must already be in bootie. The image has no storage driver and
+restarts by itself; the installed system then comes up as usual."""
+import hashlib, os, select, struct, subprocess as sp, sys, time, tty, zlib
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parents[1])
+nv='sources/sdk/novacom/build-novacom/novacom'
+out=Path('out/pre3/k34')
+if len(sys.argv)!=2: sys.exit('Usage: rib-try34 SHA256')
+img=(out/'Pre3-34.uImage').read_bytes()
+if hashlib.sha256(img).hexdigest()!=sys.argv[1]: sys.exit('Hash mismatch')
+magic,crc,_,size,load,entry,dcrc=struct.unpack_from('>7I',img)
+if (magic,load,entry,size)!=(0x27051956,0x208000,0x208000,len(img)-64) \
+   or zlib.crc32(img[:4]+bytes(4)+img[8:64])!=crc or zlib.crc32(img[64:])!=dcrc:
+    sys.exit('Bad image header')
+cfg=(out/'config').read_text().splitlines()
+for item in ('# CONFIG_MMC is not set','# CONFIG_MTD is not set','CONFIG_MACH_RIB=y'):
+    if item not in cfg: sys.exit('Refusing: '+item+' expected')
+def mode(): return sp.check_output(['tools/usb'],text=True,timeout=4).strip()
+def ports(): return set(Path('/dev').glob('cu.usbmodem*'))
+devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()
+if len(devices)!=1 or devices[0].split()[2:4]!=['usb','mantaray-bootie'] or mode()!='0830:8051 Pre 3 bootie':
+    sys.exit('The phone is not in bootie')
+before=ports()
+print('novacom exit',sp.run([nv,'boot','mem://'],input=img,timeout=45).returncode,flush=True)
+start=time.monotonic()
+fd=None;last=None;text=b'';asked=0;check=0;left=False
+with (out/'serial.log').open('wb') as log:
+    while time.monotonic()-start<240:
+        now=time.monotonic()
+        if now>=check:
+            check=now+.5
+            state=mode()
+            if state!=last:
+                print(round(now-start,1),state,flush=True);last=state
+            # Right after the transfer bootie is still visible for a moment.
+            if not state.startswith('0830:'): left=True
+            elif left or now-start>30: break
+        new=ports()-before
+        if fd is None:
+            if '0525:a4a7' in (last or '') and len(new)==1:
+                try:
+                    fd=os.open(new.pop(),os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK);tty.setraw(fd)
+                except OSError: fd=None
+            time.sleep(.3)
+            continue
+        try:
+            if b'RIB34_START' not in text and now>=asked:
+                asked=now+3;os.write(fd,b'K')
+            if select.select([fd],[],[],.3)[0]:
+                buf=os.read(fd,32768)
+                if not buf: raise OSError()
+                log.write(buf);log.flush();text+=buf
+                if b'PRE3_' in text: break
+        except OSError:
+            os.close(fd);fd=None;print(round(now-start,1),'serial line closed',flush=True)
+            if b'RIB34_START' in text: break
+print('RIB34 report complete' if b'RIB34_REPORT_END' in text else
+      'RIB34 report incomplete' if b'RIB34_START' in text else 'No report from the 3.4 kernel')
