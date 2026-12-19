@@ -7,3 +7,9 @@ ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"
 NFS_FS=n
 CIFS=n
 ANDROID_LOGGER=y
+# Android 8 only starts services whose files carry security labels.
+SQUASHFS_XATTR=y
+TMPFS_XATTR=y
+CPUSETS=y
+UID_CPUTIME=y
+NETFILTER_XT_TARGET_IDLETIMER=y

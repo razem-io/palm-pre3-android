@@ -19,27 +19,30 @@ static int get(int fd,unsigned char *p,size_t n){
     }
     return 0;
 }
-/* Eight hex digits of size, 64 of SHA-256, then the bytes. */
-static int receive(int fd,const char *to){
+static int receive_body(int fd,const char *to,unsigned left,const char *want){
     static unsigned char b[1<<16];
-    char h[73]="",size[9]="",hex[65];
+    char hex[65];
     struct sha s;
-    if(get(fd,(unsigned char *)h,72))return 1;
-    memcpy(size,h,8);
-    unsigned left=strtoul(size,NULL,16);
     int f=open(to,O_WRONLY|O_CREAT|O_TRUNC,0400);
-    if(f<0||left>200<<20)return 2;
+    if(f<0||left>1000u<<20)return 2;
     sha_init(&s);
-    while(left){
-        size_t n=left<sizeof b?left:sizeof b;
+    for(unsigned n=0;left;left-=n){
+        n=left<sizeof b?left:sizeof b;
         if(get(fd,b,n))return 3;
         if(write(f,b,n)!=(ssize_t)n)return 4;
         sha_add(&s,b,n);
-        left-=n;
     }
-    close(f);
+    if(fsync(f)||close(f))return 4;
     sha_hex(&s,hex);
-    return memcmp(hex,h+8,64)?5:0;
+    return memcmp(hex,want,64)?5:0;
+}
+/* Eight hex digits of size, 64 of SHA-256, then the bytes. */
+static int receive(int fd,const char *to){
+    char h[73]="",size[9]="";
+    if(get(fd,(unsigned char *)h,72))return 1;
+    memcpy(size,h,8);
+    unsigned left=strtoul(size,NULL,16);
+    return left>200<<20?2:receive_body(fd,to,left,h+8);
 }
 /* The files Android expects in the root directory, one level of folders. */
 static int copy(const char *from,const char *to){
@@ -145,6 +148,7 @@ static void screen(int fd){
     }
     if(d>=0)close(d);
 }
+static int stored;	/* Android 8.1 from the storage, kernel from the host */
 #include "nap.h"
 #include "internal.h"
 static void restart_after(unsigned seconds){
@@ -161,7 +165,7 @@ static void leave(char *how){
 static void host(int fd,char *s){
     int a,b;
     char r[200],why[160]="";
-    if(!strcmp(s,"restart")){line(fd,"RIB34_RESTART\n");sleep(1);if(internal)leave(NULL);else restart();}
+    if(!strcmp(s,"restart")){line(fd,"RIB34_RESTART\n");sleep(1);if(internal||stored)leave(NULL);else restart();}
     else if(!strcmp(s,"recover")){line(fd,"RIB34_RECOVER\n");sleep(1);leave("oem-11");}
     else if(!strcmp(s,"hello")){
         snprintf(r,sizeof r,"RIB34_HELLO internal=%d ready=%d\n",internal,!access("/data/pre3-ready",F_OK));
@@ -295,3 +299,4 @@ static void android(int fd){
     saved_wifi();
     run_android(fd);
 }
+#include "android81.h"

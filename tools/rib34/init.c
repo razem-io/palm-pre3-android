@@ -112,7 +112,7 @@ int main(void){
         }
         if(fd>=0){
             char c;
-            /* K tests the drivers, A starts Android, W restarts at once. */
+            /* K tests the drivers, A starts Android, B Android 8.1, W restarts at once. */
             while(read(fd,&c,1)==1){
                 if(c=='K'&&!sent){
                     sent=1;
@@ -124,6 +124,7 @@ int main(void){
                     report(fd);
                 }
                 if(c=='A'&&!sent)android(fd);
+                if(c=='B'&&!sent)android81(fd);
                 if(c=='W'){line(fd,"RIB34_RESTART\n");sleep(1);restart();}
             }
             if(sent){

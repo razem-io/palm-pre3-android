@@ -18,6 +18,10 @@ takes further lines as they are added to FILE, until "end".
 bootie start Android 4.4 from now on and "boot41" the old Android 4.1.2.
 "restart" and "recover" (to bootie) end the session.
 
+--android81 FILE does the same with Android 8.1 (rib81/pack) and the 3.4.113
+kernel. The package is sent only once and stays in the data area of the phone,
+its user data too. Results are in out/pre3/k81.
+
 --internal FILE starts the installed Android 4.4 once with the kernel from this
 computer, SHA256 is that of Pre3-34-internal.uImage. --attach FILE talks to the
 installed Android while it runs. Both leave the phone running at the end."""
@@ -26,11 +30,13 @@ from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
 # RIB_K34=out/pre3/k34n takes the kernel built by "rib-kernel34 n".
-out=Path(os.environ.get('RIB_K34','out/pre3/k34'))
+eight=sys.argv[2:3]==['--android81']
+if eight: sys.argv[2]='--android'
+out=Path(os.environ.get('RIB_K34','out/pre3/k34n' if eight else 'out/pre3/k34'))
 android=None;attach=False
 if sys.argv[1:2]==['--attach'] and len(sys.argv)==3: android=Path(sys.argv[2]);attach=True;sys.argv[1]=None
 elif len(sys.argv)==4 and sys.argv[2] in ('--android','--internal'): android=Path(sys.argv[3]);attach=sys.argv[2]=='--internal'
-elif len(sys.argv)!=2: sys.exit('Usage: rib-try34 SHA256 [--android FILE | --internal FILE] | --attach FILE')
+elif len(sys.argv)!=2: sys.exit('Usage: rib-try34 SHA256 [--android FILE | --android81 FILE | --internal FILE] | --attach FILE')
 img=(out/('Pre3-34-internal.uImage' if attach else 'Pre3-34.uImage')).read_bytes()
 if sys.argv[1] and hashlib.sha256(img).hexdigest()!=sys.argv[1]: sys.exit('Hash mismatch')
 # bootie hangs on large images. 4033760 bytes worked, 6728608 did not.
@@ -70,7 +76,7 @@ def lines(path,idle):
         else: return
 def session(fd,steps):
     """Send the payload, then one step after the other. True if all worked."""
-    home=Path(os.environ.get('RIB_K44','out/pre3/k44'))
+    home=Path('out/pre3/k81' if eight else os.environ.get('RIB_K44','out/pre3/k44'))
     buf=bytearray();need=0;ready=False;begin=time.monotonic()
     # The Mac drops data if nobody collects it at once.
     inbox=queue.Queue()
@@ -85,7 +91,7 @@ def session(fd,steps):
             if not got: return
     threading.Thread(target=collect,daemon=True).start()
     def put(data):
-        end=time.monotonic()+180
+        end=time.monotonic()+400
         data=memoryview(data)
         while data:
             if time.monotonic()>end: raise TimeoutError('sending')
@@ -143,16 +149,24 @@ def session(fd,steps):
         if attach:
             if not hello(90,b'internal=1'): print('The installed Android 4.4 does not answer');return False
         else:
-            put(b'A'+package((home/'payload').read_bytes()))
+            data=package((home/'payload').read_bytes())
+            if eight:
+                # The phone keeps the package and only asks for a new one.
+                put(b'B'+data[:72])
+                answer=until(lambda n,d:n=='line' and d.startswith((b'RIB34_SEND',b'RIB34_ANDROID')),60)
+                if not answer or b'ANDROID' in answer: return False
+                data=data[72:] if answer.endswith(b'1') else b''
+            else: data=b'A'+data
+            put(data)
             print('payload sent',round(time.monotonic()-begin,1),flush=True)
-            answer=until(lambda n,d:n=='line' and d.startswith(b'RIB34_ANDROID'),60)
+            answer=until(lambda n,d:n=='line' and d.startswith(b'RIB34_ANDROID'),200 if eight else 60)
             if not answer or b'error=0' not in answer: return False
         started=True;good=True
         for step in lines(steps,lambda:until(lambda n,d:False,.5)):
             word,_,rest=step.partition(' ')
             if word.startswith('#'): continue
             if word=='ready' and attach: ok=hello(280,b'ready=1');print(round(time.monotonic()-begin,1),'ready' if ok else 'NOT READY',flush=True)
-            elif word=='ready': ok=ready or until(lambda n,d:n=='line' and d.startswith(b'RIB34_READY'),240)
+            elif word=='ready': ok=ready or until(lambda n,d:n=='line' and d.startswith(b'RIB34_READY'),900 if eight else 240)
             elif word=='sleep': until(lambda n,d:False,float(rest));ok=True
             elif word=='screen':
                 put(b'screen\n')
