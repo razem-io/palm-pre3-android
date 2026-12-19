@@ -1,0 +1,28 @@
+#!/bin/bash
+# Run inside the kernel tree. Writes may only reach two sector ranges of the
+# internal storage: /boot (p14) and the webOS media volume. Everything else,
+# including bootloader, device tokens and modem data, fails in the driver.
+set -euo pipefail
+block=drivers/mmc/card/block.c
+perl -0pi -e '
+$a = s/static int mmc_blk_issue_rq\(struct mmc_queue \*mq, struct request \*req\)\n\{/static int rib_write_allowed(struct request *req)
+{
+	u64 first = blk_rq_pos(req), end = first + blk_rq_sectors(req);
+
+	return (first >= 1067648 && end <= 1133184) ||
+	       (first >= 3099392 && end <= 14437120);
+}
+
+$&/;
+$b = s/\tint ret = 1, disable_multi = 0;\n/$&
+	if (rq_data_dir(req) != READ && !rib_write_allowed(req)) {
+		printk(KERN_ERR "rib: blocked eMMC write");
+		spin_lock_irq(&md->lock);
+		__blk_end_request_all(req, -EROFS);
+		spin_unlock_irq(&md->lock);
+		return 0;
+	}
+/;
+die "write lock" unless $a == 1 && $b == 1;
+' $block
+grep -q 'if (rq_data_dir(req) != READ && !rib_write_allowed(req))' $block

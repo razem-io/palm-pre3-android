@@ -6,8 +6,8 @@ from pre3_transfer import request, transfer
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
 flags=sys.argv[3:]
-if any(f not in ('--recover','--bootie','--stay') for f in flags) or (flags and sys.argv[1]!='system'):
-    sys.exit('Only system supports --recover, --bootie and --stay')
+if any(f not in ('--recover','--bootie','--stay','--internal','--attach','--allow-install') for f in flags) or (flags and sys.argv[1]!='system'):
+    sys.exit('Only system supports these options')
 if len(sys.argv)<3 or sys.argv[1] not in ('display','serial','stream','canvas','layers','system'):
     sys.exit('Usage: pre3-cycle display|serial|stream|canvas|layers|system VERIFIED_SHA256')
 stage,digest=sys.argv[1:3]
@@ -21,9 +21,12 @@ def ports():
     return set(Path('/dev').glob('cu.usbmodem*'))
 payload=(out/'payload').read_bytes() if stage in ('stream','canvas','layers','system') else None
 ready=request(payload) if payload else None
-before=ports()
+attach='--attach' in flags
+resident='--internal' in flags or attach
+before=set() if attach else ports()
 recent=b''
-if '--bootie' not in flags:
+if attach: print('Attaching to the installed system',flush=True)
+elif '--bootie' not in flags:
     if mode()!='0830:8052 Pre 3 webOS': sys.exit('Expected webOS')
     sp.run(['tools/pre3-recover','--once'],check=True)
 else:
@@ -32,14 +35,15 @@ keep=False
 pulse=0
 requested=False
 ack=False
-devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()
-if len(devices)!=1 or devices[0].split()[2:4]!=['usb','mantaray-bootie'] or mode()!='0830:8051 Pre 3 bootie':
-    sys.exit('Wrong device or mode')
-print(time.ctime(),len(data),'bytes to RAM',flush=True)
-try:
-    print('novacom exit',sp.run([nv,'boot','mem://'],input=data,timeout=45).returncode,flush=True)
-except sp.TimeoutExpired:
-    print('Transfer timeout',flush=True)
+if not attach:
+    devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()
+    if len(devices)!=1 or devices[0].split()[2:4]!=['usb','mantaray-bootie'] or mode()!='0830:8051 Pre 3 bootie':
+        sys.exit('Wrong device or mode')
+    print(time.ctime(),len(data),'bytes to RAM',flush=True)
+    try:
+        print('novacom exit',sp.run([nv,'boot','mem://'],input=data,timeout=45).returncode,flush=True)
+    except sp.TimeoutExpired:
+        print('Transfer timeout',flush=True)
 start=time.monotonic()
 last=None
 fd=None
@@ -61,6 +65,14 @@ with (out/'serial.log').open('wb') as log:
                 elif line.strip()=='gles': op=b'E'
                 elif line.strip()=='soft': op=b'S'
                 elif line.strip()=='gllog': op=b'L'
+                elif line.strip()=='storage': op=b'D'
+                elif line.strip() in ('install','boot-android','boot-webos'):
+                    if '--allow-install' not in flags: print('Needs --allow-install',flush=True)
+                    elif line.strip()=='install': op=b'N'
+                    elif line.strip()=='boot-webos': op=b'B'
+                    else:
+                        transfer(fd,b'U%08x'%len(data)+digest.encode()+data)
+                        op=b'A'
             if op or time.monotonic()>=pulse:
                 try:
                     if os.write(fd,op or b'K')!=1: raise OSError()
@@ -87,6 +99,7 @@ with (out/'serial.log').open('wb') as log:
         if fd is None and '0525:a4a7' in state and len(new)==1:
             fd=os.open(new.pop(),os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
             tty.setraw(fd)
+            if attach: keep=requested=True
         if fd is None:
             time.sleep(.35)
         else:
@@ -102,9 +115,9 @@ with (out/'serial.log').open('wb') as log:
                         clock=b'C%010d'%time.time()
                         if '--stay' in flags and os.write(fd,clock)!=len(clock): raise OSError()
                         if '--stay' in flags:
-                            sp.run(['tools/system-result','serial'],check=True)
+                            if not resident: sp.run(['tools/system-result','serial'],check=True)
                             keep=True
-                            print('Monitoring Android. Use input, keys, wifi, mixer, path, adreno, gles, soft, gllog, recover or webos.',flush=True)
+                            print('Monitoring Android. Use input, keys, wifi, mixer, path, adreno, gles, soft, gllog, storage, install, boot-android, boot-webos, recover or webos.',flush=True)
                         elif '--recover' in flags:
                             sp.run(['tools/system-result','serial'],check=True)
                             if os.write(fd,b'R')!=1: raise OSError()

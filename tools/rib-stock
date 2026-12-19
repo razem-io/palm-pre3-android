@@ -14,7 +14,7 @@ with zipfile.ZipFile(src) as z, tarfile.open(fileobj=z.open('resources/webOS.tar
         with tarfile.open(fileobj=t.extractfile(m),mode='r|gz') as fs:
             for f in fs:
                 name=f.name.removeprefix('./')
-                if not re.fullmatch(r'(?:etc/hidd/.*|usr/share/alsa/ucm/.*|lib/firmware/ath6k/.*|lib/modules/.*/ar6000.ko|usr/sbin/wpa_supplicant|(?:usr/)?lib/(?:ld-[0-9.]+|ld-linux|lib[^/]+)\.so[.0-9]*)',name) or '..' in name: continue
+                if not re.fullmatch(r'(?:etc/hidd/.*|usr/share/alsa/ucm/.*|lib/firmware/ath6k/.*|lib/modules/.*/ar6000.ko|usr/sbin/wpa_supplicant|sbin/mke2fs\.e2fsprogs|(?:usr/)?lib/(?:ld-[0-9.]+|ld-linux|lib[^/]+)\.so[.0-9]*)',name) or '..' in name: continue
                 p=dst/name
                 p.parent.mkdir(parents=True,exist_ok=True)
                 if f.isfile() and not p.is_symlink(): p.write_bytes(fs.extractfile(f).read())

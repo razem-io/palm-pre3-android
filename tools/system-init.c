@@ -21,14 +21,23 @@
 #include "rib-events.h"
 #include <signal.h>
 #include "stream-receive.h"
+#include "rib-storage.h"
 
 static void restart(void) {
     reboot(RB_AUTOBOOT);
     for(;;) pause();
 }
+/* Back to bootie, where USB repair works without a running system. */
+static void recover(void){
+    if(!fork()){sync();_exit(0);}
+    sleep(2);
+    syscall(SYS_reboot,LINUX_REBOOT_MAGIC1,LINUX_REBOOT_MAGIC2,LINUX_REBOOT_CMD_RESTART2,"recover");
+    restart();
+}
+static int internal; /* running from the eMMC, USB host optional */
 static pid_t boot_guard,system_guard;
 static void renew(int sig){alarm(55);}
-static void expired(int sig){restart();}
+static void expired(int sig){recover();}
 static pid_t timer(unsigned seconds){
     pid_t p=fork();
     if(p<0) restart();
@@ -359,6 +368,113 @@ static void renderer(int gpu){
     printf("PRE3_GL renderer=%s ready=%d seconds=%d\n",gpu?"adreno":"software",ready,waited);
     gpu_log();
 }
+static char uploaded[65];
+/* A kernel image for /boot: size, SHA-256 and the bytes. */
+static void upload(void){
+    char h[73]="",got[65]="";
+    unsigned n=0,size=0;
+    int fd=-1;
+    memset(uploaded,0,sizeof uploaded);
+    for(;;){
+        struct pollfd p={1,POLLIN,0};
+        if(poll(&p,1,5000)!=1)break;
+        if(n<72){
+            ssize_t r=read(1,h+n,72-n);
+            if(r<=0)break;
+            n+=r;
+            if(n<72)continue;
+            char s[9]="";
+            memcpy(s,h,8);
+            size=strtoul(s,NULL,16);
+            if(size<1000000||size>4*1024*1024)break;
+            fd=open("/data/rib-uimage",O_RDWR|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
+            if(fd<0)break;
+            continue;
+        }
+        char b[4096];
+        ssize_t r=read(1,b,size-(n-72)<sizeof b?size-(n-72):sizeof b);
+        if(r<=0||write(fd,b,r)!=r)break;
+        n+=r;
+        if(n-72==size)break;
+    }
+    if(fd>=0){
+        if(size&&n-72==size&&!hash_range(fd,0,size,got)&&!memcmp(got,h+8,64))strcpy(uploaded,got);
+        close(fd);
+    }
+    printf("PRE3_UPLOAD bytes=%u ok=%d\n",n>72?n-72:0,uploaded[0]!=0);
+}
+/* Formatting takes longer than the USB keepalive interval allows. */
+static pid_t hold_guards(void){
+    pid_t p=fork();
+    if(!p){
+        for(int i=0;i<40;i++){kill(boot_guard,SIGUSR1);kill(system_guard,SIGUSR1);sleep(10);}
+        _exit(0);
+    }
+    return p;
+}
+static void control(pid_t touch,int radio){
+        puts("PRE3_CONTROL");
+        for(int i=0;internal||i<45;i++){
+            struct pollfd p={1,POLLIN,0};
+            wlan_events();
+            int n=poll(&p,1,1000);
+            if(n<0 || (n>0 && !(p.revents&POLLIN))){
+                if(!internal)break;
+                sleep(1); /* cable unplugged */
+                continue;
+            }
+            if(n>0){
+                char c;
+                if(read(1,&c,1)!=1){if(internal){sleep(1);continue;}break;}
+                if(c=='W'){sync();restart();}
+                if(c=='N'){pid_t k=hold_guards();storage_install();if(k>0){kill(k,SIGKILL);waitpid(k,NULL,0);}}
+                if(c=='U')upload();
+                if(c=='A')storage_switch(1,"/data/rib-uimage",uploaded);
+                if(c=='B')storage_switch(0,NULL,NULL);
+                if(c=='I')run((char *[]){"/system/bin/setprop","sys.rib.input","1",NULL});
+                if(c=='T')exercise_input(1,1);
+                if(c=='C')set_clock();
+                if(c=='P')silent_path();
+                if(c=='G')gpu_test();
+                if(c=='E')renderer(1);
+                if(c=='S')renderer(0);
+                if(c=='L')gpu_log();
+                if(c=='D')storage_probe();
+                if(c=='M'){mixer_probe();check_audio_controls();}
+                if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
+                    radio=1;
+                    if(!fork())wireless();
+                }
+                if(c=='K' && !access("/data/pre3-ready",F_OK)){
+                    int level=number(A6 "getpercent"),temp=number(A6 "gettemp");
+                    if(!internal){
+                        if(level<20||level>100||temp<0||temp>=40)break;
+                        kill(boot_guard,SIGUSR1);kill(system_guard,SIGUSR1);
+                    }
+                    i=0;
+                    printf("PRE3_ALIVE percent=%d temp=%d panel=%d\n",level,temp,touch>0 && waitpid(touch,NULL,WNOHANG)==0);
+                    printf("PRE3_RADIO wlan0=%d eth0=%d\n",!access("/sys/class/net/wlan0",F_OK),!access("/sys/class/net/eth0",F_OK));
+                    link_report();
+                    contact_report();
+                    timing_report();
+                    if(radio)radio_diag();
+                    crash_report();
+                }
+                if(c=='R' && !access("/data/pre3-ready",F_OK)){
+                    puts("PRE3_RECOVER");
+                    recover();
+                }
+            }
+        }
+}
+/* Normal operation from the eMMC. The guards only cover the start. */
+static void resident(pid_t touch){
+    while(access("/data/pre3-ready",F_OK))sleep(1);
+    kill(boot_guard,SIGKILL);kill(system_guard,SIGKILL);
+    puts("PRE3_RESIDENT");
+    if(!access("/system/rib/ar6000.ko",R_OK)&&!fork())wireless();
+    control(touch,1);
+}
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
@@ -366,15 +482,16 @@ static void observe(void){
     sleep(6);
     printf("PRE3_LIGHT %d\n",light());
     int real=!access(A6 "getpercent",R_OK);
-    int radio=0;
     pid_t touch=real?fork():-1;
     if(!touch){
+        if(internal){int null=open("/dev/null",O_RDWR);if(null>=0){dup2(null,0);dup2(null,1);close(null);}}
         setenv("TP_CONFIG","/system/rib/panel.xml",1);
         int err=open("/data/panel-log",O_WRONLY|O_CREAT|O_TRUNC,0600);
         if(err>=0){dup2(err,2);close(err);}
         execl("/system/rib/ld","ld","--library-path","/system/rib/lib","/system/rib/touch",NULL);
         _exit(127);
     }
+    if(real && internal){resident(touch);recover();}
     sleep(5);
     if(real)printf("PRE3_EARLY panel=%d\n",!access("/sys/class/input/event3",F_OK));
     if(real && !fork())count_contacts();
@@ -414,55 +531,22 @@ static void observe(void){
         exercise_input(1,0);
         battery();
         link_report();
-        puts("PRE3_CONTROL");
-        for(int i=0;i<45;i++){
-            struct pollfd p={1,POLLIN,0};
-            wlan_events();
-            int n=poll(&p,1,1000);
-            if(n<0 || (n>0 && !(p.revents&POLLIN)))break;
-            if(n>0){
-                char c;
-                if(read(1,&c,1)!=1 || c=='W')break;
-                if(c=='I')run((char *[]){"/system/bin/setprop","sys.rib.input","1",NULL});
-                if(c=='T')exercise_input(1,1);
-                if(c=='C')set_clock();
-                if(c=='P')silent_path();
-                if(c=='G')gpu_test();
-                if(c=='E')renderer(1);
-                if(c=='S')renderer(0);
-                if(c=='L')gpu_log();
-                if(c=='M'){mixer_probe();check_audio_controls();}
-                if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
-                    radio=1;
-                    if(!fork())wireless();
-                }
-                if(c=='K' && !access("/data/pre3-ready",F_OK)){
-                    int level=number(A6 "getpercent"),temp=number(A6 "gettemp");
-                    if(level<20||level>100||temp<0||temp>=40)break;
-                    kill(boot_guard,SIGUSR1);kill(system_guard,SIGUSR1);
-                    i=0;
-                    printf("PRE3_ALIVE percent=%d temp=%d panel=%d\n",level,temp,touch>0 && waitpid(touch,NULL,WNOHANG)==0);
-                    printf("PRE3_RADIO wlan0=%d eth0=%d\n",!access("/sys/class/net/wlan0",F_OK),!access("/sys/class/net/eth0",F_OK));
-                    link_report();
-                    contact_report();
-                    timing_report();
-                    if(radio)radio_diag();
-                    crash_report();
-                }
-                if(c=='R' && !access("/data/pre3-ready",F_OK)){
-                    puts("PRE3_RECOVER");
-                    sleep(1);
-                    syscall(SYS_reboot,LINUX_REBOOT_MAGIC1,LINUX_REBOOT_MAGIC2,
-                            LINUX_REBOOT_CMD_RESTART2,"recover");
-                    break;
-                }
-            }
-        }
+        control(touch,0);
     } else {
         check_audio_controls();
         exercise_input(0,0);
         exercise_input(0,1);
         sleep(2);
+        /* Emulator rehearsal on a copied disk. */
+        if(!access("/rib-install",F_OK)){pid_t k=hold_guards();storage_install();kill(k,SIGKILL);}
+        if(!access("/rib-switch",F_OK)){
+            char hex[65]="";
+            int fd=open("/rib-switch",O_RDONLY);
+            if(fd>=0&&!hash_range(fd,0,file_size(fd),hex))storage_switch(1,"/rib-switch",hex);
+        }
+        if(!access("/rib-webos",F_OK))storage_switch(0,NULL,NULL);
+        storage_probe();
+        sync();
     }
     restart();
 }
@@ -485,9 +569,24 @@ static void choose_renderer(void){
 int main(void){
     boot_guard=timer(280);
     if(mount("proc","/proc","proc",0,NULL)||mount("sysfs","/sys","sysfs",0,NULL))restart();
-    if(access("/payload",F_OK))serial_start();else setbuf(stdout,NULL);
+    if(access("/payload",F_OK)&&access("/rib-emulated",F_OK))serial_start();else setbuf(stdout,NULL);
+    /* Use the installed copy only if it is the exact system for this kernel.
+     * Otherwise wait for USB, and the guard returns to bootie without it. */
+    internal=access("/payload",F_OK)&&storage_installed();
+    printf("PRE3_ROOT internal=%d\n",internal);
+    if(internal){
+        system_guard=timer(240);
+        choose_renderer();
+        if(storage_mount()||symlink("/android-init","/sbin/ueventd")||umount("/proc")||umount("/sys")){
+            perror("PRE3_SETUP");recover();
+        }
+        puts("PRE3_ANDROID_INIT");
+        if(!fork())observe();
+        execl("/android-init","/init",NULL);
+        perror("exec");recover();
+    }
     int rc=receive();
-    if(rc){printf("PRE3_RX_ERROR %d\n",rc);sleep(1);restart();}
+    if(rc){printf("PRE3_RX_ERROR %d\n",rc);sleep(1);recover();}
     system_guard=timer(110);
     fcntl(1,F_SETFL,0);
     choose_renderer();

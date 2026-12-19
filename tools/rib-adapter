@@ -11,6 +11,9 @@ qemu-arm ./ld --library-path /stock/lib:/stock/usr/lib --list /stock/usr/lib/lib
 cp /stock/usr/sbin/wpa_supplicant wpa_supplicant
 chmod 755 wpa_supplicant
 qemu-arm ./ld --library-path /stock/lib:/stock/usr/lib --list ./wpa_supplicant >>libs
+cp /stock/sbin/mke2fs.e2fsprogs mke2fs
+chmod 755 mke2fs
+qemu-arm ./ld --library-path /stock/lib:/stock/usr/lib --list ./mke2fs >>libs
 for f in $(grep -o "/stock/[^ ]*" libs); do cp -L "$f" lib/; done
 cp /stock/usr/lib/libhidtouchpanel.so lib/
 cp /stock/etc/hidd/HidTouchpanel_evt1.xml panel.xml

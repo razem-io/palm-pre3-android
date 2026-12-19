@@ -7,7 +7,7 @@ if [[ ${1:-} == --system ]]; then target=system; fi
 if [[ ${1:-} == --armv7 ]]; then target=realview; fi
 # The system kernel plus the Ethernet chip QEMU emulates, for browser tests.
 if [[ ${1:-} == --web ]]; then target=web; fi
-git -C sources/pre3-kernel archive HEAD | docker run --network none -e TARGET="$target" --rm -i -v "$PWD/out/pre3:/out" -v "$PWD/tools/guest-init.c:/init.c:ro" webos-android:pre3 bash -ec '
+git -C sources/pre3-kernel archive HEAD | docker run --network none -e TARGET="$target" --rm -i -v "$PWD/out/pre3:/out" -v "$PWD/tools/guest-init.c:/init.c:ro" -v "$PWD/tools/rib-mmc-lock:/rib-mmc-lock:ro" webos-android:pre3 bash -ec '
 tar xf -
 sed -i "s/register const typeof(\*(p)) __r2/register typeof(*(p)) __r2/" arch/arm/include/asm/uaccess.h
 sed -i "s/defined(@val)/@val/" kernel/timeconst.pl
@@ -33,6 +33,19 @@ if test "$TARGET" = system || test "$TARGET" = web; then
     sed -i -E "/CONFIG_(SQUASHFS|BLK_DEV_LOOP|INPUT_EVDEV|MTD|BLK_DEV_SD|IPV6|IPV6_SIT)[ =]/d" .config
     printf "%s\n" CONFIG_IPV6=y CONFIG_IPV6_SIT=n CONFIG_INPUT_EVDEV=y CONFIG_MTD=n CONFIG_BLK_DEV_SD=n CONFIG_SQUASHFS=y CONFIG_BLK_DEV_LOOP=y >>.config
     sed -i "/static struct clcd_panel xvga = {/,/^};/ {s/= 1024,/= 480,/;s/= 768,/= 800,/;s/= 15748,/= 25612,/;}" arch/arm/mach-realview/core.c
+fi
+if test "$TARGET" = system; then
+    # A card in the emulator stands in for the eMMC, with the same write lock.
+    bash /rib-mmc-lock
+    # The emulated board reports its card through a status register, not GPIOs.
+    sed -i "0,/^#include \"mmci.h\"/s//#include \"mmci.h\"\n#define gpio_request(gpio, name) (-ENOSYS)\n#define gpio_direction_input(gpio) (-ENOSYS)\n#define gpio_free(gpio) do { } while (0)/" drivers/mmc/host/mmci.c
+    grep -q "define gpio_request(gpio, name) (-ENOSYS)" drivers/mmc/host/mmci.c
+    # QEMU and this kernel disagree on the card-present bit. A card is always
+    # present here, and an empty slot simply fails to answer.
+    sed -i "/^static int mmci_get_cd(/,/^}/s/^{/{\n\treturn 1;/" drivers/mmc/host/mmci.c
+    sed -n "/^static int mmci_get_cd(/,/^}/p" drivers/mmc/host/mmci.c | grep -q "return 1;"
+    sed -i -E "/CONFIG_(MMC|MD|EXT3_FS)[ =]/d" .config
+    printf "%s\n" CONFIG_MMC=y CONFIG_MMC_BLOCK=y CONFIG_MMC_ARMMMCI=y CONFIG_MD=y CONFIG_BLK_DEV_DM=y CONFIG_EXT3_FS=y >>.config
 fi
 yes "" | make oldconfig >/out/$TARGET-config.log
 cp .config /out/$TARGET.config

@@ -40,9 +40,11 @@ cp /guest/ath-ram.bin etc/firmware/ath6k/token_bdata.SD32.bin
 # Keep the unmatched stock module out of the image. Only accept rebuilt drivers.
 if test -f /guest/rib-built/ar6000.ko; then cp /guest/rib-built/ar6000.ko rib/; fi
 cp /guest/hal/tone.jar rib/
-cp -R /guest/rib/{lib,ld,touch,panel.xml,wpa_supplicant} rib/
+cp -R /guest/rib/{lib,ld,touch,mke2fs,panel.xml,wpa_supplicant} rib/
 cp /src/rib-wpa.sh /src/rib-home.sh rib/
 mkdir -p etc/wifi
+# The stock formatter looks for mounted devices here.
+ln -s /proc/mounts etc/mtab
 printf "ctrl_interface=wlan0\nctrl_interface_group=1010\nupdate_config=1\n" >etc/wifi/wpa_supplicant.conf
 printf "<permissions><feature name=\"android.hardware.wifi\" /></permissions>\n" >etc/permissions/android.hardware.wifi.xml
 printf "device.internal = 1\ntouch.deviceType = touchScreen\ntouch.orientationAware = 1\n" >usr/idc/Rib_Panel.idc

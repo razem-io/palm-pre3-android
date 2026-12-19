@@ -1,0 +1,76 @@
+#!/bin/bash
+# Rehearse the installation in the emulator on a copy-on-write clone of the
+# private eMMC backup. The backup itself is opened read-only.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+src=${1:-backups/pre3-20261218-162600/mmcblk0.img}
+dest=out/pre3/rehearsal
+PWD_DEST=$PWD/$dest
+mkdir -p "$dest"
+disk=$dest/disk.img
+trap 'rm -f "$disk" "$dest"/*.cpio' EXIT
+rm -f "$disk"
+cp -c "$src" "$disk"
+chmod 600 "$disk"
+truncate -s 8G "$disk" # emulated cards need a power of two
+tools/check-pre3-ram --system --extract
+root=$PWD/out/pre3/system
+cp "$root/verified.cpio" "$dest/base.cpio"
+add(){ # output, then files to append to the verified root
+    local out=$PWD/$dest/$1; shift
+    local t; t=$(mktemp -d "$PWD/$dest/add.XXXXXX")
+    for f in "$@"; do
+        case $f in
+            payload) ln "$root/payload" "$t/payload";;
+            rib-switch) cp "$root/Pre3-RAM.uImage" "$t/rib-switch";;
+            *) : >"$t/$f";;
+        esac
+    done
+    (cd "$t" && { cat "$PWD_DEST/base.cpio"; printf '%s\n' "$@" | cpio -o -H newc 2>/dev/null; } >"$out")
+    rm -rf "$t"
+}
+boot(){ # name
+    docker run --network none --rm -v "$PWD/out/pre3:/guest:ro" -v "$PWD/$dest:/d" webos-android:gingerbread \
+     timeout 260 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 \
+     -nographic -no-reboot -nic none -kernel /guest/system-zImage -initrd "/d/$1.cpio" \
+     -drive file=/d/disk.img,if=sd,format=raw,cache=unsafe \
+     -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1 androidboot.hardware=pre3" 2>&1 | head -c 20000000 >"$dest/$1.log" || true
+    grep -aE '^PRE3_(ROOT|DATA|INSTALL|SWITCH|COMPLETED|HOME|STORAGE (sectors|map|outside|data))|rib: blocked|Kernel panic|EXT3-fs error' "$dest/$1.log" | tr -d '\r' | sort | uniq -c | sort -k2 | cut -c1-150
+    need PRE3_COMPLETED=1 "$1"
+    need 'PRE3_STORAGE outside_write_refused=1' "$1"
+    need 'PRE3_HOME before=1 first=[12] final=2' "$1"
+}
+need(){ grep -aqE "^$1[[:space:]]*\$" "$dest/$2.log" || { echo "FAILED $2: $1"; cp "$dest/$2.log" "$dest/failed.log"; exit 1; }; }
+add install.cpio rib-emulated payload rib-install rib-switch
+echo '== install'; boot install
+need 'PRE3_ROOT internal=0' install; need 'PRE3_INSTALL ok=1' install; need 'PRE3_SWITCH android ok=1' install
+add internal.cpio rib-emulated
+echo '== start from storage'; boot internal
+need 'PRE3_ROOT internal=1' internal; need 'PRE3_DATA internal=1' internal
+add again.cpio rib-emulated payload rib-install rib-webos
+echo '== reinstall, keep data, select webOS'; boot again
+need 'PRE3_INSTALL data=kept' again; need 'PRE3_INSTALL ok=1' again; need 'PRE3_SWITCH webos ok=1' again
+echo '== compare with backup'
+python3 -I - "$src" "$disk" <<'PY'
+import sys
+a,b=(open(p,'rb') for p in sys.argv[1:])
+end=15515648; ranges=[(0,1067648),(1133184,3099392),(14437120,end)]
+for s,e in ranges:
+    a.seek(s*512);b.seek(s*512);left=(e-s)*512
+    while left:
+        n=min(left,1<<22)
+        if a.read(n)!=b.read(n): sys.exit(f'CHANGED outside the allowed ranges after sector {s}')
+        left-=n
+print('Bootloader, tokens, modem, webOS system, swap: byte-identical')
+PY
+dd if="$disk" of="$dest/boot.img" bs=512 skip=1067648 count=65536 2>/dev/null
+docker run --rm --network none -v "$PWD/$dest:/d" webos-android:rib sh -ec '
+e2fsck -fy /d/boot.img >/d/fsck.txt 2>&1 || test $? = 1; tail -1 /d/fsck.txt
+debugfs -R "stat uImage" /d/boot.img 2>/dev/null | grep -i "fast link"
+debugfs -R "dump uImage-rib /d/uImage-rib" /d/boot.img 2>/dev/null
+debugfs -R "dump uImage-2.6.32.9-palm-rib /d/uImage-stock" /d/boot.img 2>/dev/null'
+cmp "$dest/uImage-rib" "$root/Pre3-RAM.uImage"
+test "$(shasum -a 256 <"$dest/uImage-stock" | cut -c1-64)" = 22dc175837ce8a0df2e8df6b80759891f1caf75dd4f2862db50a1d6e94c54eea
+rm -f "$dest/boot.img" "$dest"/uImage-*
+echo 'Storage rehearsal passed'
