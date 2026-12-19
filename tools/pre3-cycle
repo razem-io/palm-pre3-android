@@ -101,7 +101,10 @@ with (out/'serial.log').open('wb') as log:
             sys.exit(0)
         new=ports()-before
         if fd is None and '0525:a4a7' in state and len(new)==1:
-            fd=os.open(new.pop(),os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
+            # A port that is just going away still has its name for a moment.
+            try: fd=os.open(new.pop(),os.O_RDWR|os.O_NOCTTY|os.O_NONBLOCK)
+            except OSError:
+                time.sleep(.3);continue
             tty.setraw(fd)
             # Also after a short disconnection, for example in the sleep test.
             if attach or (requested and '--stay' in flags and not ack):
