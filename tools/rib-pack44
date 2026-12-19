@@ -135,7 +135,7 @@ if test "$RIB_SOFT" != 1; then
     mkdir -p etc/firmware
     cp /guest/adreno/yamato_p{m4,fp}.fw etc/firmware/
 fi
-cp -R /guest/rib/{lib,ld,touch,panel.xml,wpa_supplicant} rib/
+cp -R /guest/rib/{lib,ld,touch,panel.xml,wpa_supplicant,sound-test} rib/
 cp /src/rib-wpa.sh /src/rib-wifi44.sh rib/
 fw=etc/firmware/ath6k/AR6003/hw2.1.1
 mkdir -p $fw etc/wifi

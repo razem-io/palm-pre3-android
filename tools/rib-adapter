@@ -19,5 +19,6 @@ cp /stock/usr/lib/libhidtouchpanel.so lib/
 cp /stock/etc/hidd/HidTouchpanel_evt1.xml panel.xml
 arm-linux-gnueabi-gcc -Os -Wall -nostdlib -no-pie -Wl,-E -Wl,-rpath-link,lib -o touch /src/rib-touch.c lib/libdl.so.2 lib/libc.so.6
 arm-linux-gnueabi-gcc -Os -Wall -fPIC -shared -nostdlib -Wl,-z,defs,--hash-style=sysv -o lib/rib-signal.so /src/rib-signal.c lib/libc.so.6 -lgcc
+arm-linux-gnueabi-gcc -static -s -Os -Wall -o sound-test /src/rib-sound-test.c
 TP_CONFIG=$PWD/panel.xml qemu-arm -strace ./ld --library-path "$PWD/lib" ./touch 2>probe.log || test $? = 1
 '
