@@ -35,6 +35,7 @@ keep=False
 pulse=0
 requested=False
 ack=False
+clock_due=False
 if not attach:
     devices=sp.check_output([nv,'-l'],text=True,timeout=5).splitlines()
     if len(devices)!=1 or devices[0].split()[2:4]!=['usb','mantaray-bootie'] or mode()!='0830:8051 Pre 3 bootie':
@@ -104,7 +105,8 @@ with (out/'serial.log').open('wb') as log:
             # Also after a short disconnection, for example in the sleep test.
             if attach or (requested and '--stay' in flags and not ack):
                 keep=requested=True
-                os.write(fd,b'C%010d'%time.time())
+                clock_due=True
+                recent=b''
         if fd is None:
             time.sleep(.35)
         else:
@@ -115,6 +117,11 @@ with (out/'serial.log').open('wb') as log:
                     log.write(buf)
                     log.flush()
                     recent=(recent+buf)[-8192:]
+                    # A starting phone reads its commands late. Send the time
+                    # once it answers, or it would set an old one.
+                    if clock_due and b'\nPRE3_ALIVE ' in recent:
+                        clock_due=False
+                        os.write(fd,b'C%010d'%time.time())
                     if stage=='system' and not requested and b'\nPRE3_CONTROL\n' in recent:
                         requested=True
                         clock=b'C%010d'%time.time()
