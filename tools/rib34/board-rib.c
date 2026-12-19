@@ -51,6 +51,7 @@
 #include "pm-boot.h"
 #include "spm.h"
 #include "timer.h"
+#include "rib_keylight.h"
 
 /* Palm puts the memory shared with the modem at the end of the first bank,
  * not at 1 MB like the other MSM7x30 phones. */
@@ -283,7 +284,7 @@ static struct msm_panel_common_pdata rib_mdp = {
 
 static struct mddi_platform_data rib_mddi;
 
-/* Second I2C bus: backlight, later also the keyboard light. */
+/* Second I2C bus: backlight and keyboard light. */
 static void rib_qup_pins(int bus, int hw)
 {
 	static const unsigned pins[2][2] = {
@@ -314,6 +315,9 @@ static struct i2c_board_info rib_qup_devices[] __initdata = {
 		I2C_BOARD_INFO(LM3528_I2C_DEVICE, LM3528_I2C_ADDR),
 		.platform_data = &rib_backlight,
 	},
+	{
+		I2C_BOARD_INFO("rib-keylight", 0x33),
+	},
 };
 
 /* Power chip. So far only its inputs for the keyboard are used. */
@@ -323,8 +327,6 @@ static struct i2c_board_info rib_qup_devices[] __initdata = {
 /* Same codes as Palm's kernel, so that one system works with both. */
 #define RIB_SW_RINGER		0x05
 #define RIB_KEY_ALT		246
-#define RIB_KEY_SLIDER_OPEN	247
-#define RIB_KEY_SLIDER_CLOSE	248
 
 static const unsigned int rib_keymap[] = {
 	KEY(4, 0, KEY_Q), KEY(4, 1, KEY_W), KEY(4, 2, KEY_E), KEY(4, 3, KEY_R),
@@ -418,6 +420,7 @@ static const unsigned rib_key_pins[] = {
 	GPIO_CFG(40, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_2MA),
 	GPIO_CFG(20, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_2MA),
 	GPIO_CFG(44, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_2MA),
+	GPIO_CFG(124, 0, GPIO_CFG_OUTPUT, GPIO_CFG_PULL_UP, GPIO_CFG_4MA), /* keyboard light on */
 };
 
 /* Touch screen: the chip sends over a serial line, see ctp_uart.c. */

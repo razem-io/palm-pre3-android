@@ -45,6 +45,7 @@ on boot
     chmod 0666 /dev/kgsl-3d0
     chmod 0666 /dev/genlock
     chown system system /sys/class/leds/lcd/brightness
+    chown system system /sys/class/leds/keypad/brightness
 
 on post-fs-data
     mkdir /data/misc/wifi/wlan0 0770 wifi wifi
@@ -135,6 +136,7 @@ if test "$RIB_SOFT" != 1; then
     cp /guest/adreno/libgsl.so /guest/adreno/libsc-a2xx.so /guest/gfx19/libgenlock.so lib/
     cp /guest/adreno/lib{EGL,GLESv1_CM,GLESv2}_adreno200.so /guest/adreno/eglsubAndroid.so lib/egl/
     cp /guest/gfx19/gralloc.msm7x30.so lib/hw/gralloc.rib.so
+    cp /guest/gfx19/lights.msm7x30.so lib/hw/lights.rib.so
     mkdir -p etc/firmware
     cp /guest/adreno/yamato_p{m4,fp}.fw etc/firmware/
 fi

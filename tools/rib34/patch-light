@@ -1,0 +1,8 @@
+#!/bin/bash
+# Inside the 3.4 tree: keyboard light of the Pre 3 (see rib_keylight.c).
+set -euo pipefail
+for f in rib_keylight.c rib_keylight.h; do
+    cmp -s /rib34/$f arch/arm/mach-msm/$f || cp /rib34/$f arch/arm/mach-msm/
+done
+m=arch/arm/mach-msm/Makefile
+grep -q rib_keylight $m || echo 'obj-$(CONFIG_MACH_RIB) += rib_keylight.o' >> $m

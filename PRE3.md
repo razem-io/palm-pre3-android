@@ -471,7 +471,8 @@ Fallen:
 | Tastatur, PM8058 | läuft, alle 35 Tasten ohne Finger geprüft |
 | Display nt35560 | läuft mit 60 Bildern pro Sekunde, Testbild am Telefon bestätigt |
 | Displaylicht LM3528 | Palms Treiber läuft auf der festen Helligkeit 40 |
-| Tastenlicht LM8502 | fehlt (1781 Zeilen) |
+| Tastenlicht LM8502 | eigener kurzer Treiber `rib_keylight.c`: leuchtet beim Öffnen des Schiebers und beim Tippen, geht nach 10 Sekunden aus. Mit künstlichem Tastendruck am 19.12.2026 geprüft |
+| Helligkeit | Android 4.4 regelt die Beleuchtung über `lights.rib.so`; fünf Stufen von 8 bis 100 Prozent geprüft |
 | Touch | eigener kleiner Empfänger statt Palms serieller Treiber, mit nachgebildetem Finger geprüft |
 | Tasten und Schieber | laufen, ohne Finger geprüft (siehe Selbsttest) |
 | Akkuchip A6, Ladechip SMB339 | eigener Treiber: Akkustand und Laden am USB; Ladestation (Touchstone) fehlt |

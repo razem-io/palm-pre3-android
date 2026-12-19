@@ -24,12 +24,8 @@ static void touch_power(int on){
         recv(fd,&c,1,0);
     close(fd);
 }
-static int set(const char *led,const struct light_state_t *s){
+static int set_percent(const char *led,int percent){
     char path[64],text[12];
-    unsigned c=s->color&0xffffff;
-    int level=(77*(c>>16)+150*(c>>8&255)+29*(c&255))>>8;
-    /* Both drivers take percent. Never round a dim screen down to black. */
-    int percent=level?(level*100+254)/255:0;
     snprintf(path,sizeof path,"/sys/class/leds/%s/brightness",led);
     int fd=open(path,O_WRONLY);
     if(fd<0)return -errno;
@@ -38,6 +34,12 @@ static int set(const char *led,const struct light_state_t *s){
     close(fd);
     return r;
 }
+static int set(const char *led,const struct light_state_t *s){
+    unsigned c=s->color&0xffffff;
+    int level=(77*(c>>16)+150*(c>>8&255)+29*(c&255))>>8;
+    /* Both drivers take percent. Never round a dim screen down to black. */
+    return set_percent(led,level?(level*100+254)/255:0);
+}
 static int set_lcd(struct light_device_t *d,const struct light_state_t *s){
     static int lit=-1;
     int on=(s->color&0xffffff)!=0;
@@ -45,6 +47,9 @@ static int set_lcd(struct light_device_t *d,const struct light_state_t *s){
     if(lit&&!on)touch_power(0);
     int r=set("lcd",s);
     if(lit!=on&&on)touch_power(1);
+    /* Android 4.4 never asks for the keyboard light. The driver of Linux 3.4
+     * shows it only while somebody types. */
+    if(KEYS_FOLLOW_SCREEN&&lit!=on)set_percent("keypad",on?50:0);
     lit=on;
     return r;
 }
