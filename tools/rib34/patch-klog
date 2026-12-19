@@ -1,0 +1,11 @@
+#!/bin/bash
+# Inside the 3.4 tree: kernel messages that survive a restart (rib_klog.c).
+set -euo pipefail
+cmp -s /rib34/rib_klog.c arch/arm/mach-msm/rib_klog.c || cp /rib34/rib_klog.c arch/arm/mach-msm/
+m=arch/arm/mach-msm/Makefile
+grep -q rib_klog $m || echo 'obj-$(CONFIG_MACH_RIB) += rib_klog.o' >> $m
+# Leaves a mark behind the logs when the processor comes back from sleep. At
+# this point nothing else works yet.
+f=arch/arm/mach-msm/idle-v7.S
+grep -q 0x4ffffff8 $f || sed -i 's/^ENTRY(msm_pm_collapse_exit)$/&\n#ifdef CONFIG_MACH_RIB\n\tldr\tr0, =0x4ffffff8\n\tldr\tr1, =0x656b6177\n\tstr\tr1, [r0]\n#endif/' $f
+grep -q 0x4ffffff8 $f

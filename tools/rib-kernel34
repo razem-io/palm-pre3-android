@@ -48,6 +48,7 @@ bash /rib34/patch-usb
 bash /rib34/patch-sound
 bash /rib34/patch-power
 bash /rib34/patch-light
+bash /rib34/patch-klog
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib34/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 cp arch/arm/configs/nAa_anzu_defconfig .config
