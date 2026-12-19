@@ -377,15 +377,17 @@ Image `ed450881284d35517563fa6b6a82c37d42541a6b788aa2b6044b55a379e72b2e` schlief
 
 Ziel ist Android 4.4. Grundlage ist der 3.4.82-Kernel der Xperia-Telefone von 2011 (`pre3-kernel34.lock`), die denselben Chip MSM7x30 haben. `tools/rib-kernel34` baut daraus ein Testimage, `tools/rib34/` enthält die Platinendatei, die Konfiguration und das erste Programm. `tools/rib-try34 SHA256` startet es einmal aus dem RAM, wenn das Telefon in bootie ist.
 
-Das Image enthält keinen Speichertreiber (MMC und MTD sind aus) und startet nach 90 Sekunden selbst neu. Danach kommt das installierte Android.
+Das Image kann nicht auf den internen Speicher schreiben: `tools/rib34/mmc-lock.h` lässt nur eine feste Liste lesender Befehle an den Chip, alle Laufwerke sind schreibgeschützt. `rib-try34` startet kein Image ohne diese Sperre. Nach 90 Sekunden startet es selbst neu, danach kommt das installierte Android.
 
 Erster Start am 19.12.2026 mit Image `392b6d0a5958a36cfa36fe9a9c717b953e4f29e46beb32127c162d1a125564f8`: Linux 3.4.82 meldete sich über USB. 458 MB Arbeitsspeicher, Modemverbindung, Takt- und Spannungssteuerung, Modemuhr und USB mit 480 Mbit/s arbeiten. Das Telefon kehrte selbst ins installierte Android zurück.
 
-Unterschiede zur Xperia-Platine: Der gemeinsame Speicher mit dem Modem liegt bei 0x0FF00000 statt 0x00100000. Die Speicherliste kommt von bootie. Offen ist die DMA-Einheit: `msm_dmov` bricht mit „Enabling ADM0 clocks failed“ ab. Der eMMC-Treiber braucht sie. Der Ruhezustand ist noch abgeschaltet.
+Unterschiede zur Xperia-Platine: Der gemeinsame Speicher mit dem Modem liegt bei 0x0FF00000 statt 0x00100000. Die Speicherliste kommt von bootie. Palms Modem kennt den festen Speichertakt (Uhr 111) nicht, daran scheiterte zuerst die DMA-Einheit; der Kernel übergeht diese Anforderung jetzt. Der Ruhezustand ist noch abgeschaltet.
+
+Interner Speicher am 19.12.2026 mit Image `b54b3d074345de79adea4b0f8c5819982dec01a41ae4c0f534406e719c19c76f`: Alle 84525056 Bytes des installierten Systems stimmen mit der Prüfsumme überein, gelesen mit 36 MB/s. Öffnen zum Schreiben und ein unbenutzter Befehl wurden abgelehnt.
 
 | Teil | Stand in 3.4 |
 | --- | --- |
-| Interner Speicher | Treiber vorhanden, braucht DMA und Pre-3-Anschlüsse |
+| Interner Speicher | liest, Schreiben gesperrt |
 | Grafikchip | Treiber vorhanden |
 | WLAN | ath6kl vorhanden, Eignung für den AR6003 am Pre 3 ungeprüft |
 | Tastatur, PM8058 | Treiber vorhanden, Tastenbelegung zu übertragen |
