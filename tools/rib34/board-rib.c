@@ -16,8 +16,13 @@
 #include <linux/err.h>
 #include <linux/bootmem.h>
 #include <linux/gpio.h>
+#include <linux/gpio_keys.h>
 #include <linux/i2c.h>
 #include <linux/i2c_lm3528_led.h>
+#include <linux/input.h>
+#include <linux/input/pmic8xxx-keypad.h>
+#include <linux/mfd/pmic8058.h>
+#include <linux/msm_ssbi.h>
 #include <linux/reboot.h>
 #include <linux/timer.h>
 #include <linux/mmc/host.h>
@@ -238,6 +243,110 @@ static struct i2c_board_info rib_qup_devices[] __initdata = {
 	},
 };
 
+/* Power chip. So far only its inputs for the keyboard are used. */
+#define PM8058_INT_GPIO	27
+#define PM8058_GPIO(n)	(NR_GPIO_IRQS + (n))
+
+/* Same codes as Palm's kernel, so that one system works with both. */
+#define RIB_SW_RINGER		0x05
+#define RIB_KEY_ALT		246
+#define RIB_KEY_SLIDER_OPEN	247
+#define RIB_KEY_SLIDER_CLOSE	248
+
+static const unsigned int rib_keymap[] = {
+	KEY(4, 0, KEY_Q), KEY(4, 1, KEY_W), KEY(4, 2, KEY_E), KEY(4, 3, KEY_R),
+	KEY(4, 4, KEY_T), KEY(4, 5, KEY_Y), KEY(4, 6, KEY_U),
+	KEY(3, 0, KEY_A), KEY(3, 1, KEY_S), KEY(3, 2, KEY_D), KEY(3, 3, KEY_F),
+	KEY(3, 4, KEY_G), KEY(3, 5, KEY_H), KEY(3, 6, KEY_J),
+	KEY(2, 0, KEY_LEFTSHIFT), KEY(2, 1, KEY_Z), KEY(2, 2, KEY_X),
+	KEY(2, 3, KEY_C), KEY(2, 4, KEY_V), KEY(2, 5, KEY_B), KEY(2, 6, KEY_N),
+	KEY(1, 0, KEY_RIGHTALT), KEY(1, 1, KEY_0), KEY(1, 2, KEY_SPACE),
+	KEY(1, 3, KEY_DOT), KEY(1, 4, RIB_KEY_ALT), KEY(1, 5, KEY_M),
+	KEY(1, 6, KEY_COMMA),
+	KEY(0, 0, KEY_I), KEY(0, 1, KEY_O), KEY(0, 2, KEY_P), KEY(0, 3, KEY_K),
+	KEY(0, 4, KEY_L), KEY(0, 5, KEY_BACKSPACE), KEY(0, 6, KEY_ENTER),
+};
+
+static const struct matrix_keymap_data rib_keymap_data = {
+	.keymap		= rib_keymap,
+	.keymap_size	= ARRAY_SIZE(rib_keymap),
+};
+
+static struct pm8xxx_keypad_platform_data rib_keypad = {
+	.input_name		= "rib-keypad",
+	.input_phys_device	= "rib-keypad/input0",
+	.num_rows		= 5,
+	.num_cols		= 7,
+	.rows_gpio_start	= PM8058_GPIO(8),
+	.cols_gpio_start	= PM8058_GPIO(0),
+	.debounce_ms		= 10,
+	.scan_delay_ms		= 32,
+	.row_hold_ns		= 91500,
+	.wakeup			= 1,
+	.rep			= 1,
+	.keymap_data		= &rib_keymap_data,
+};
+
+static struct pm8xxx_irq_platform_data rib_pm8058_irq = {
+	.irq_base		= PMIC8058_IRQ_BASE,
+	.devirq			= MSM_GPIO_TO_INT(PM8058_INT_GPIO),
+	.irq_trigger_flag	= IRQF_TRIGGER_LOW,
+};
+
+static struct pm8xxx_gpio_platform_data rib_pm8058_gpio = {
+	.gpio_base = PM8058_GPIO(0),
+};
+
+static struct pm8xxx_mpp_platform_data rib_pm8058_mpp = {
+	.mpp_base = PM8058_GPIO(PM8058_GPIOS),
+};
+
+static struct pm8058_platform_data rib_pm8058 = {
+	.irq_pdata	= &rib_pm8058_irq,
+	.gpio_pdata	= &rib_pm8058_gpio,
+	.mpp_pdata	= &rib_pm8058_mpp,
+	.keypad_pdata	= &rib_keypad,
+};
+
+static struct msm_ssbi_platform_data rib_ssbi = {
+	.rsl_id		 = "D:PMIC_SSBI",
+	.controller_type = MSM_SBI_CTRL_SSBI2,
+	.slave		 = { .name = "pm8058-core", .platform_data = &rib_pm8058 },
+};
+
+#define RIB_BUTTON(n, t, c, d, ms) { .gpio = n, .type = t, .code = c, \
+	.desc = d, .debounce_interval = ms, .active_low = 1, .wakeup = 1 }
+
+static struct gpio_keys_button rib_buttons[] = {
+	RIB_BUTTON(43, EV_KEY, KEY_VOLUMEUP, "volume up", 10),
+	RIB_BUTTON(37, EV_KEY, KEY_VOLUMEDOWN, "volume down", 10),
+	RIB_BUTTON(180, EV_SW, RIB_SW_RINGER, "ring silence", 100),
+	RIB_BUTTON(40, EV_KEY, KEY_END, "power", 10),
+	RIB_BUTTON(20, EV_KEY, RIB_KEY_SLIDER_OPEN, "slider open", 10),
+	RIB_BUTTON(44, EV_KEY, RIB_KEY_SLIDER_CLOSE, "slider close", 10),
+};
+
+static struct gpio_keys_platform_data rib_gpio_keys = {
+	.buttons	= rib_buttons,
+	.nbuttons	= ARRAY_SIZE(rib_buttons),
+};
+
+static struct platform_device rib_gpio_keys_device = {
+	.name	= "gpio-keys",
+	.id	= -1,
+	.dev	= { .platform_data = &rib_gpio_keys },
+};
+
+static const unsigned rib_key_pins[] = {
+	GPIO_CFG(PM8058_INT_GPIO, 1, GPIO_CFG_INPUT, GPIO_CFG_NO_PULL, GPIO_CFG_2MA),
+	GPIO_CFG(43, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_4MA),
+	GPIO_CFG(37, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_4MA),
+	GPIO_CFG(180, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_2MA),
+	GPIO_CFG(40, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_2MA),
+	GPIO_CFG(20, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_2MA),
+	GPIO_CFG(44, 0, GPIO_CFG_INPUT, GPIO_CFG_PULL_UP, GPIO_CFG_2MA),
+};
+
 static struct platform_device *rib_devices[] __initdata = {
 	&rib_regulators,
 	&msm_device_smd,
@@ -247,6 +356,8 @@ static struct platform_device *rib_devices[] __initdata = {
 	FS_PCOM(FS_MDP, "vdd", "mdp.0"),
 	&rib_fb,
 	&qup_device_i2c,
+	&msm_device_ssbi_pmic1,
+	&rib_gpio_keys_device,
 };
 
 /* Test image only: if a driver blocks the start, init never gets to restart
@@ -270,6 +381,8 @@ static void __init rib_init(void)
 	qup_device_i2c.dev.platform_data = &rib_qup;
 	i2c_register_board_info(4, rib_qup_devices,
 				ARRAY_SIZE(rib_qup_devices));
+	rib_pins(rib_key_pins, ARRAY_SIZE(rib_key_pins));
+	msm_device_ssbi_pmic1.dev.platform_data = &rib_ssbi;
 	platform_add_devices(rib_devices, ARRAY_SIZE(rib_devices));
 	rib_pins(rib_mmc_pins, ARRAY_SIZE(rib_mmc_pins));
 	msm_add_sdcc(2, &rib_mmc);
