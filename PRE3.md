@@ -389,17 +389,30 @@ Display am 19.12.2026 mit Image `9f657b7f14b3a7f03abe8bd80dce6b72c1ab7ffb2eb3c1c
 
 Zwei Fallen: Sonys Kernel vergrößert die Befehlspakete zum Display, den Speicher dafür aber nur mit `CONFIG_SEMC_PLATFORM`; sonst passt ein einziger Befehl hinein und das Einschalten hängt. Der Bildspeicher darf erst in `init_early` angefordert werden. Bleibt ein Testimage vor dem USB-Start hängen, zeigt der Mac weiter „bootie“ an, aber `novacom -l` bleibt leer; dann hilft nur der Akku. Hängt ein Treiber später, startet ein Zeitgeber das Telefon nach 130 Sekunden neu.
 
+#### Selbsttest ohne Finger
+
+Das Testimage prüft Tasten und Touch selbst, niemand muss das Telefon anfassen. Das Ergebnis steht als `RIB34_SELF result … PASSED` oder `FAILED` in `out/pre3/k34/serial.log`. Die Prüfschnittstellen gibt es nur mit `CONFIG_RIB_TEST`:
+
+- `/sys/kernel/debug/rib_test` drückt Tasten. `pin 43 1` oder `column 2 1` macht aus dem Pull-up der Leitung einen Pull-down, sie liegt dann wirklich auf Masse. `0` lässt los. Geprüft wird damit alles ab der Leitung. Eine Tastaturspalte betrifft immer fünf Tasten zugleich. Schalter, die in der aktuellen Stellung schon geschlossen sind (Lautlos, Schieber zu), lassen sich so nicht betätigen; der Test vergleicht dann nur ihren gemeldeten Zustand.
+- `/sys/kernel/debug/ctp_replay` schickt Bytes durch den Sender der seriellen Schnittstelle und im Chip zurück in den Empfänger. Wer `/dev/ctp_uart` offen hat, bekommt sie wie vom Touch-Chip. Der Test baut daraus Bilder mit einem Finger. Palms Programm macht daraus Berührungen, deren Ort geprüft wird. Nicht geprüft sind der Touch-Chip selbst und das Glas.
+
+Lauf am 19.12.2026 mit Image `1eccc69f749a0997bf3947feedc07c42654a90f5cb75689caf0cd41ad60e090d`: 22 von 22 Prüfungen bestanden, darunter fünf Berührungen und einmal Wischen.
+
+Format der Touch-Daten: `FF` trennt Pakete, `FE 00` und `FE 01` stehen für `FE` und `FF`. Ein Bild besteht aus 16 Paketen `43`, Nummer (Bit 7 beim ersten), 8 Werte, einem Paket `45` mit 16 Werten und einem Paket `47`, Länge, Zeit in 5 ms. Die Werte sind schon das Signal, in Ruhe also 0. Palms Programm verwirft ein Paket, das in zwei Teilen ankommt. Der Empfänger gibt Daten deshalb erst frei, wenn die Leitung still ist.
+
+Images über 4,1 MB lehnt `rib-try34` ab: Eines mit 6,7 MB hängte bootie auf, bis der Akku entnommen wurde.
+
 | Teil | Stand in 3.4 |
 | --- | --- |
 | Interner Speicher | liest, Schreiben gesperrt |
 | Grafikchip | Treiber vorhanden |
 | WLAN | ath6kl vorhanden, Eignung für den AR6003 am Pre 3 ungeprüft |
-| Tastatur, PM8058 | Treiber vorhanden, Tastenbelegung zu übertragen |
+| Tastatur, PM8058 | läuft, alle 35 Tasten ohne Finger geprüft |
 | Display nt35560 | läuft mit 60 Bildern pro Sekunde, Testbild am Telefon bestätigt |
 | Displaylicht LM3528 | Palms Treiber läuft auf der festen Helligkeit 40 |
 | Tastenlicht LM8502 | fehlt (1781 Zeilen) |
-| Touch | fehlt, dazu die schnelle serielle Schnittstelle (670 und 2465 Zeilen) |
-| Tasten und Schieber | fehlt (802 Zeilen) |
+| Touch | eigener kleiner Empfänger statt Palms serieller Treiber, mit nachgebildetem Finger geprüft, mit echtem Finger noch nicht |
+| Tasten und Schieber | laufen, ohne Finger geprüft (siehe Selbsttest) |
 | Akkuchip A6, Ladechip SMB339 | fehlt (rund 7100 und 353 Zeilen) |
 
 Fehlende Treiber liegen im Palm-Kernel 2.6.32 als Quelltext vor.
