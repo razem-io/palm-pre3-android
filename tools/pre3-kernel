@@ -109,6 +109,11 @@ if test "$MODE" != kernel; then
         # the routine into the second one, so the phone reset instead of waking.
         sed -i "/^static int __init msm_pm_init/,/^}/s/^\tflush_pmd_entry(pmd);/\tpmd[1] = __pmd(pmd_val(pmd[0]) + SECTION_SIZE);\n&/" arch/arm/mach-msm/pm2.c
         test "$(grep -c "pmd\[1\] = __pmd(pmd_val(pmd\[0\]) + SECTION_SIZE);" arch/arm/mach-msm/pm2.c)" = 1
+        # The framebuffer driver switches the display link itself. With a second
+        # handler the link was already up, so the panel never got its start
+        # commands and stayed black behind a working backlight.
+        sed -i "/register_early_suspend(&mfd->mddi_early_suspend);/d" drivers/video/msm/mddi.c
+        ! grep -q "register_early_suspend" drivers/video/msm/mddi.c
         # The battery chip reports every few seconds and only webOS answers it.
         # Keys, the slider and the USB cable have wake lines of their own.
         sed -i "/^static int a6_i2c_suspend/,/^}/{/enable_irq_wake(/d}
