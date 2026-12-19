@@ -25,7 +25,8 @@ import hashlib, os, queue, select, struct, subprocess as sp, sys, threading, tim
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
-out=Path('out/pre3/k34')
+# RIB_K34=out/pre3/k34n takes the kernel built by "rib-kernel34 n".
+out=Path(os.environ.get('RIB_K34','out/pre3/k34'))
 android=None;attach=False
 if sys.argv[1:2]==['--attach'] and len(sys.argv)==3: android=Path(sys.argv[2]);attach=True;sys.argv[1]=None
 elif len(sys.argv)==4 and sys.argv[2] in ('--android','--internal'): android=Path(sys.argv[3]);attach=sys.argv[2]=='--internal'
@@ -69,7 +70,7 @@ def lines(path,idle):
         else: return
 def session(fd,steps):
     """Send the payload, then one step after the other. True if all worked."""
-    home=Path('out/pre3/k44')
+    home=Path(os.environ.get('RIB_K44','out/pre3/k44'))
     buf=bytearray();need=0;ready=False;begin=time.monotonic()
     # The Mac drops data if nobody collects it at once.
     inbox=queue.Queue()

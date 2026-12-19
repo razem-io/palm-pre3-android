@@ -6,3 +6,9 @@ for f in rib_power.c rib_charge.h; do
 done
 m=arch/arm/mach-msm/Makefile
 grep -q rib_power $m || echo 'obj-$(CONFIG_MACH_RIB) += rib_power.o' >> $m
+# 3.4.113 has no type for the charging dock.
+if ! grep -q POWER_SUPPLY_TYPE_WIRELESS include/linux/power_supply.h; then
+    sed -i 's/^\tPOWER_SUPPLY_TYPE_USB_ACA,.*/&\n\tPOWER_SUPPLY_TYPE_WIRELESS,/' include/linux/power_supply.h
+    sed -i 's/^\t\t"USB_DCP", "USB_CDP", "USB_ACA"$/&, "Wireless"/' drivers/power/power_supply_sysfs.c
+fi
+grep -q POWER_SUPPLY_TYPE_WIRELESS include/linux/power_supply.h && grep -q '"Wireless"' drivers/power/power_supply_sysfs.c

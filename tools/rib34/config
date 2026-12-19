@@ -1,6 +1,12 @@
 # Changes to nAa_anzu_defconfig for the first stage. Name=value, n = off.
 MACH_SEMC_ANZU=n
 SEMC_PLATFORM=n
+# The same switches in 3.4.113
+BOARD_SEMC_MOGAMI=n
+BOARD_SEMC_ZEUS=n
+MSM_RPC_PMIC=y
+MSM_RPC_USB=y
+MSM_RPC_PMAPP=y
 MACH_MSM7X30_SURF=n
 MACH_MSM7X30_FFA=n
 MACH_MSM7X30_FLUID=n

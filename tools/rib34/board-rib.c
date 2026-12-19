@@ -674,8 +674,10 @@ MACHINE_START(RIB, "Rib")
 MACHINE_END
 
 /* The USB driver reports host mode events; this phone is only a device. */
+#if __has_include(<linux/usb/host_ext_event.h>)
 #include <linux/usb/host_ext_event.h>
-#ifndef CONFIG_USB_HOST_EXTRA_NOTIFICATION
+#endif
+#if defined(__HOST_EXT_EVENT_H__) && !defined(CONFIG_USB_HOST_EXTRA_NOTIFICATION)
 int host_send_uevent(enum usb_host_ext_event event)
 {
 	return 0;

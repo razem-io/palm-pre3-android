@@ -17,3 +17,5 @@ die "clock" unless $a == 1;
 ' $f
 fi
 sed -n '/^static int _pc_clk_set_min_rate/,/^}/p' $f | grep -q 'rib:'
+# 3.4.113 lists 600 MHz with the settings of 768 MHz but a lower voltage.
+sed -i '/^\t{ 1, 600000, PLL_1, *2, 0, *153600000, 975, VDD_RAW(975) },$/d' arch/arm/mach-msm/acpuclock-7x30.c

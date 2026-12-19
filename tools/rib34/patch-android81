@@ -1,0 +1,32 @@
+#!/bin/bash
+# Inside the 3.4.113 tree: what Android 8.1 expects and LineageOS added to the
+# 3.4.113 kernel of the Nexus 7 (files in /out/flo): the newer binder with three
+# devices, and rights that a program keeps when it starts another one.
+set -euo pipefail
+f=/out/flo
+put() { cmp -s "$1" "$2" || { mkdir -p "$(dirname "$2")"; cp "$1" "$2"; }; }
+a=drivers/staging/android
+# map_vm_area of this kernel wants the pages themselves, one pointer less.
+sed 's/map_vm_area(&tmp_area, PAGE_KERNEL, &page_array_ptr)/map_vm_area(\&tmp_area, PAGE_KERNEL, page_array_ptr)/' $f/binder.c > /tmp/binder.c
+grep -q 'PAGE_KERNEL, page_array_ptr)' /tmp/binder.c
+put /tmp/binder.c $a/binder.c
+put $f/binder.h $a/binder.h
+put $f/binder_trace.h $a/binder_trace.h
+put $f/uapi-binder.h $a/uapi/binder.h
+put $f/commoncap.c security/commoncap.c
+put $f/cred.h include/linux/cred.h
+put $f/prctl.h include/linux/prctl.h
+if ! grep -q ANDROID_BINDER_DEVICES $a/Kconfig; then
+    sed -i 's/^config ASHMEM$/config ANDROID_BINDER_IPC_32BIT\n\tbool "32-bit binder protocol, as Android 4.4 uses it too"\n\tdepends on ANDROID_BINDER_IPC\n\tdefault y\n\nconfig ANDROID_BINDER_DEVICES\n\tstring "Binder devices"\n\tdepends on ANDROID_BINDER_IPC\n\tdefault "binder,hwbinder,vndbinder"\n\n&/' $a/Kconfig
+fi
+grep -q ANDROID_BINDER_DEVICES $a/Kconfig
+put $f/logger.c $a/logger.c
+put $f/logger.h $a/logger.h
+grep -q ANDROID_LOGGER $a/Kconfig || sed -i 's/^config ASHMEM$/config ANDROID_LOGGER\n\ttristate "Android log driver"\n\tdefault n\n\n&/' $a/Kconfig
+grep -q logger.o $a/Makefile || echo 'obj-$(CONFIG_ANDROID_LOGGER) += logger.o' >> $a/Makefile
+k=security/keys/process_keys.c
+grep -q cap_ambient $k || sed -i 's/^\tnew->cap_bset\t*= old->cap_bset;$/&\n\tnew->cap_ambient\t= old->cap_ambient;/' $k
+grep -q cap_ambient $k
+p=fs/proc/array.c
+grep -q CapAmb $p || sed -i 's/^\trender_cap_t(m, "CapBnd:\\t", &cap_bset);$/&\n\trender_cap_t(m, "CapAmb:\\t", \&cap_ambient);/; s/^\tcap_bset\t= cred->cap_bset;$/&\n\tcap_ambient\t= cred->cap_ambient;/; s/cap_effective, cap_bset;$/cap_effective, cap_bset, cap_ambient;/' $p
+test "$(grep -c cap_ambient $p)" = 3

@@ -97,3 +97,5 @@ grep -q 'AUDPP_CONCURRENCY_DEFAULT 6' arch/arm/mach-msm/qdsp5v2/audpp.c
 # played, but nobody switched the codec on.
 sed -i '/^\tsnd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_\(PLAYBACK\|CAPTURE\), &msm_pcm_ops);$/d' sound/soc/msm/msm7kv2-pcm.c
 ! grep -q snd_pcm_set_ops sound/soc/msm/msm7kv2-pcm.c
+# Without ION, 3.4.113 declares this function with an argument too many.
+perl -0pi -e 's/(static inline void \*ion_map_kernel\(struct ion_client \*client,\s*struct ion_handle \*handle), unsigned long flags\)/$1)/' include/linux/ion.h

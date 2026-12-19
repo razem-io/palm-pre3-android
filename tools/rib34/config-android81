@@ -1,0 +1,9 @@
+# Only for 3.4.113: what Android 8.1 needs
+SECCOMP=y
+SECCOMP_FILTER=y
+ANDROID_BINDER_IPC_32BIT=y
+ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"
+# The image must stay below 4 MB, network drives are not needed on the phone.
+NFS_FS=n
+CIFS=n
+ANDROID_LOGGER=y

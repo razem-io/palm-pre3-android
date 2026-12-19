@@ -1,12 +1,20 @@
 #!/bin/bash
 # Build Linux 3.4 for the Pre 3: Pre3-34.uImage for tests from RAM and
 # Pre3-34-internal.uImage, which starts the installed Android 4.4.
+# "rib-kernel34 n" takes the 3.4.113 made for Android 7 as its base and builds
+# into out/pre3/k34n.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out="$PWD/out/pre3/k34"
+base=kernel34${1:-}
+case "$base" in
+    kernel34|kernel34n) ;;
+    *) echo "usage: $0 [n]" >&2; exit 2;;
+esac
+volume=rib-k34${1:-}
+out="$PWD/out/pre3/k34${1:-}"
 mkdir -p "$out"
 docker image inspect webos-android:pre3 >/dev/null
-docker volume create rib-k34 >/dev/null
+docker volume create "$volume" >/dev/null
 mkdir -p "$out/palm"
 git -C sources/pre3-kernel show HEAD:drivers/leds/leds-lm3528.c > "$out/palm/leds-lm3528.c"
 git -C sources/pre3-kernel show HEAD:include/linux/i2c_lm3528_led.h > "$out/palm/i2c_lm3528_led.h"
@@ -15,13 +23,27 @@ palm drivers/input/touchscreen/cy8ctma300.c
 palm include/linux/cy8ctma300.h
 palm include/linux/hsuart.h
 palm arch/arm/mach-msm/scorpion_arch_init.S
-commit=$(awk '$1=="kernel34"{print $3}' pre3-kernel34.lock)
-docker run --rm --network none -v rib-k34:/src webos-android:pre3 sh -c 'cat /src/.rib-commit 2>/dev/null || true' > "$out/.have"
+if [[ $base = kernel34n ]]; then
+    mkdir -p "$out/flo"
+    flo=$(awk '$1=="kernelflo"{print $3}' pre3-kernel34.lock)
+    for f in drivers/staging/android/{binder.c,binder.h,binder_trace.h} security/commoncap.c include/linux/{cred,prctl}.h; do
+        git -C sources/kernelflo show "$flo:$f" > "$out/flo/$(basename "$f")"
+    done
+    git -C sources/kernelflo show "$flo:drivers/staging/android/uapi/binder.h" > "$out/flo/uapi-binder.h"
+    # Android 4.4 writes its messages to the log driver, which this base dropped.
+    for f in logger.c logger.h; do
+        git -C sources/kernel34 show "$(awk '$1=="kernel34"{print $3}' pre3-kernel34.lock):drivers/staging/android/$f" > "$out/flo/$f"
+    done
+fi
+# Both bases start from the same configuration.
+git -C sources/kernel34 show "$(awk '$1=="kernel34"{print $3}' pre3-kernel34.lock):arch/arm/configs/nAa_anzu_defconfig" > "$out/palm/nAa_anzu_defconfig"
+commit=$(awk -v b="$base" '$1==b{print $3}' pre3-kernel34.lock)
+docker run --rm --network none -v "$volume:/src" webos-android:pre3 sh -c 'cat /src/.rib-commit 2>/dev/null || true' > "$out/.have"
 if [[ $(cat "$out/.have") != "$commit" ]]; then
-    git -C sources/kernel34 archive "$commit" | docker run --rm -i --network none -v rib-k34:/src webos-android:pre3 \
+    git -C "sources/$base" archive "$commit" | docker run --rm -i --network none -v "$volume:/src" webos-android:pre3 \
         bash -ec 'find /src -mindepth 1 -delete; tar -xf - -C /src; echo "$1" > /src/.rib-commit' _ "$commit"
 fi
-docker run --rm --network none -v rib-k34:/src -v "$PWD/tools/rib34:/rib34:ro" -v "$PWD/tools/rib-clock.h:/usr/local/include/rib-clock.h:ro" -v "$out:/out" webos-android:pre3 bash -ec '
+docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib34:/rib34:ro" -v "$PWD/tools/rib-clock.h:/usr/local/include/rib-clock.h:ro" -v "$out:/out" webos-android:pre3 bash -ec '
 cd /src
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
 mk() { make -j8 CC=arm-linux-gnueabi-gcc LDFLAGS_BUILD_ID= HOSTCFLAGS="-O2 -fcommon -w" "$@"; }
@@ -30,7 +52,10 @@ test -e include/linux/compiler-gcc12.h || cp include/linux/compiler-gcc4.h inclu
 sed -i "s/register const typeof(\*(p)) __r2/register typeof(*(p)) __r2/" arch/arm/include/asm/uaccess.h
 cmp -s /rib34/board-rib.c arch/arm/mach-msm/board-rib.c || cp /rib34/board-rib.c arch/arm/mach-msm/
 grep -q MACH_RIB arch/arm/mach-msm/Makefile || echo "obj-\$(CONFIG_MACH_RIB) += board-rib.o" >> arch/arm/mach-msm/Makefile
-grep -q MACH_RIB arch/arm/mach-msm/Kconfig || sed -i "/^config SEMC_PLATFORM/i config MACH_RIB\n\tdepends on ARCH_MSM7X30\n\tdepends on !MSM_STACKED_MEMORY\n\tbool \"Palm Pre 3 (rib)\"\n" arch/arm/mach-msm/Kconfig
+# 3.4.113 takes the files of the chip only for the phones it knows.
+grep -qE "ARCH_MSM7X30\) \+= devices-msm7x30.o|MACH_RIB.*devices-msm7x30" arch/arm/mach-msm/Makefile || echo "obj-\$(CONFIG_MACH_RIB) += devices-msm7x30.o board-msm7x30-regulator.o gpiomux-7x30.o" >> arch/arm/mach-msm/Makefile
+grep -q MACH_RIB arch/arm/mach-msm/Kconfig || sed -i "0,/^config \(SEMC_PLATFORM\|BOARD_SEMC_MOGAMI\)/{/^config \(SEMC_PLATFORM\|BOARD_SEMC_MOGAMI\)/i config MACH_RIB\n\tdepends on ARCH_MSM7X30\n\tdepends on !MSM_STACKED_MEMORY\n\tbool \"Palm Pre 3 (rib)\"\n
+}" arch/arm/mach-msm/Kconfig; grep -q "^config MACH_RIB" arch/arm/mach-msm/Kconfig
 grep -qE "^rib[[:space:]]" arch/arm/tools/mach-types || printf "rib\t\t\tMACH_RIB\t\tRIB\t\t\t3076\n" >> arch/arm/tools/mach-types
 cmp -s /rib34/serial-stubs.h drivers/usb/gadget/serial-stubs.h || cp /rib34/serial-stubs.h drivers/usb/gadget/
 if ! grep -q serial-stubs drivers/usb/gadget/serial.c; then
@@ -40,6 +65,8 @@ if ! grep -q serial-stubs drivers/usb/gadget/serial.c; then
         -e "s/^\tfor (i = 0; i < n_ports \&\& status == 0; i++) {/&\n\t\tgacm_ports[i].transport = USB_GADGET_XPORT_TTY;\n\t\tgacm_ports[i].client_port_num = i;/" drivers/usb/gadget/serial.c
     grep -q "transport = USB_GADGET_XPORT_TTY" drivers/usb/gadget/serial.c
 fi
+# 3.4.113 names an IPv6 setting here that has no number. It is in /proc anyway.
+grep -q NET_IPV6_ACCEPT_RA_PREFIX_ROUTE include/linux/sysctl.h || sed -i "/NET_IPV6_ACCEPT_RA_PREFIX_ROUTE/d" kernel/sysctl_binary.c
 bash /rib34/patch-mmc
 bash /rib34/patch-clock
 bash /rib34/patch-display
@@ -53,22 +80,28 @@ bash /rib34/patch-light
 bash /rib34/patch-sleep
 bash /rib34/patch-klog
 bash /rib34/patch-pmtest
+if [ -d /out/flo ]; then bash /rib34/patch-android81; cat /rib34/config /rib34/config-android81; else cat /rib34/config; fi > /config
 grep -q rib_counter_get drivers/mfd/pmic8058.c || cat /rib34/rib-counter.h >> drivers/mfd/pmic8058.c
 arm-linux-gnueabi-gcc -static -s -Os -Wall -I/usr/local/include -o /init /rib34/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
-cp arch/arm/configs/nAa_anzu_defconfig .config
-grep -vE "^(#|$)" /rib34/config | while IFS="=" read -r k v; do
+cp /out/palm/nAa_anzu_defconfig .config
+grep -vE "^(#|$)" /config | while IFS="=" read -r k v; do
     sed -i "/^CONFIG_$k=/d; /^# CONFIG_$k is not set/d" .config
     if test "$v" = n; then echo "# CONFIG_$k is not set"; else echo "CONFIG_$k=$v"; fi >> .config
 done
 yes "" | mk oldconfig > /out/oldconfig.log 2>&1 || true
-grep -vE "^(#|$)" /rib34/config | while IFS="=" read -r k v; do
+grep -vE "^(#|$)" /config | while IFS="=" read -r k v; do
     if test "$v" = n; then
         if grep -q "^CONFIG_$k=" .config; then echo "still on: $k"; fi
     else grep -qxF "CONFIG_$k=$v" .config || echo "not set: $k=$v"; fi
 done
 cp .config /out/config
 K="-fno-builtin-memset -mno-unaligned-access -std=gnu89 -fno-delete-null-pointer-checks -fcommon -Wno-error -fno-pie -w"
+# The parts of other kernels must fit the functions they call. Wrong calls are
+# only warnings, which are off below because old drivers give thousands.
+if [ -d /out/flo ]; then
+    mk KCFLAGS="${K% -w} -Werror=incompatible-pointer-types -Werror=implicit-function-declaration -Werror=int-conversion" drivers/staging/android/{binder,logger}.o security/commoncap.o > /out/fit.log 2>&1 || { grep error: /out/fit.log; exit 1; }
+fi
 mk -k KCFLAGS="$K" zImage > /out/build.log 2>&1 || { grep -nE "error|undefined|multiple" /out/build.log | head -40; exit 1; }
 cp arch/arm/boot/zImage /out/zImage
 cp System.map /out/

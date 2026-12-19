@@ -33,3 +33,11 @@ die "mmc lock" unless $a == 1;
 ' $f
 fi
 grep -q '!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg,$' $f
+# 3.4.113 resets the chip only through regulators and gives up without them.
+# The Pre 3 switches the voltage with a function of its own.
+if ! grep -q 'translate_vdd(mmc_dev(mmc), 1)' $f; then
+perl -0pi -e '
+$a = s/(void msmsdcc_hw_reset\(struct mmc_host \*mmc\)\n\{.*?)rc = msmsdcc_setup_vreg\(host, false, false\);(.*?)rc = msmsdcc_setup_vreg\(host, true, false\);/$1rc = host->plat->translate_vdd ? host->plat->translate_vdd(mmc_dev(mmc), 0) :\n\t\tmsmsdcc_setup_vreg(host, false, false);$2rc = host->plat->translate_vdd ? host->plat->translate_vdd(mmc_dev(mmc), 1) :\n\t\tmsmsdcc_setup_vreg(host, true, false);/s;
+die "mmc reset" unless $a == 1;
+' $f
+fi

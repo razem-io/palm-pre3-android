@@ -20,6 +20,14 @@ fi
 h=drivers/video/msm/mddihosti.h
 if ! grep -q MACH_RIB $h; then
     sed -i '/^#define MDDI_LLIST_POOL_SIZE 0x10000/,/^#define MDDI_LLIST_POOL_SIZE 0x1000$/s/^#ifdef CONFIG_SEMC_PLATFORM/#if defined(CONFIG_SEMC_PLATFORM) || defined(CONFIG_MACH_RIB)/' $h
+    # the same place in 3.4.113
+    sed -i '/^#define MDDI_LLIST_POOL_SIZE 0x10000/,/^#define MDDI_LLIST_POOL_SIZE 0x1000$/s/^#if defined(CONFIG_BOARD_SEMC_MOGAMI).*/& || defined(CONFIG_MACH_RIB)/' $h
 fi
 grep -A1 MACH_RIB $h | grep -q 'POOL_SIZE 0x8000'
 grep -q 'NT35560_RIB$' drivers/video/msm/Kconfig && grep -q 'LEDS_LM3528$' drivers/leds/Kconfig
+# 3.4.113 does not know the size of the picture in millimetres.
+if ! grep -qP '^\t__u32 width;' drivers/video/msm/msm_fb_panel.h; then
+    sed -i 's/^struct msm_panel_info {$/&\n\t__u32 width;\n\t__u32 height;/' drivers/video/msm/msm_fb_panel.h
+    sed -i -e 's/^\tvar->height = -1,.*/\tvar->height = panel_info->height ? : -1;/' -e 's/^\tvar->width = -1,.*/\tvar->width = panel_info->width ? : -1;/' drivers/video/msm/msm_fb.c
+fi
+grep -q 'panel_info->width' drivers/video/msm/msm_fb.c
