@@ -67,6 +67,18 @@ static void radio_diag(void){
         !!strstr(logbuf,"SDIO card"),!!strstr(logbuf,"ath6k/"),
         !!strstr(logbuf,"Unknown symbol"),!!strstr(logbuf,"Internal error:"),
         !!strstr(logbuf,"timed out"));
+    /* Numeric 802.11 codes only. The same kernel line also holds a BSSID. */
+    int drops=0,reason=-1,status=-1;
+    for(char *p=logbuf;(p=strstr(p,"Disconnect Reason is "));p++){
+        int a,b;
+        if(sscanf(p,"Disconnect Reason is %d, Status Code is %d",&a,&b)==2){drops++;reason=a;status=b;}
+    }
+    printf("PRE3_DROP logged=%d reason=%d status=%d\n",drops,reason,status);
+#define STAT "/sys/class/net/wlan0/statistics/"
+    printf("PRE3_TRAFFIC rx=%d tx=%d tx_dropped=%d tx_errors=%d\n",
+        number(STAT "rx_packets"),number(STAT "tx_packets"),
+        number(STAT "tx_dropped"),number(STAT "tx_errors"));
+#undef STAT
 }
 static void wireless(void){
     puts("PRE3_WLAN_BEGIN");

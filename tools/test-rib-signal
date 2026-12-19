@@ -1,0 +1,24 @@
+#!/bin/bash
+# Run the stock supplicant with the adapter. Simulated driver values, no network.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+docker run --network none --rm -v "$PWD/out/pre3/rib:/rib:ro" -v "$PWD/tools:/src:ro" webos-android:rib timeout 60 bash -ec '
+cd /tmp
+arm-linux-gnueabi-gcc -static -Wall -Os -o client /src/test-rib-signal.c
+arm-linux-gnueabi-gcc -DMOCK -Wall -Os -fPIC -shared -nostdlib -o mock.so /src/test-rib-signal.c /rib/lib/libc.so.6 -lgcc
+printf "ctrl_interface=sock\nupdate_config=1\n" >c.conf
+check() {
+    rm -rf sock
+    qemu-arm -E LD_PRELOAD="/tmp/mock.so /rib/lib/rib-signal.so" -E MOCK_LEVEL="$1" /rib/ld --library-path /rib/lib /rib/wpa_supplicant -Dwext -ilo -c/tmp/c.conf -qq 2>err &
+    pid=$!
+    until test -S sock/lo; do kill -0 $pid || { cat err; exit 1; }; sleep .05; done
+    qemu-arm ./client sock/lo "$2" || { cat err; exit 1; }
+    kill $pid; wait $pid || true
+    echo "level $1 ok"
+}
+nl="
+"
+check 201 "RSSI=-55${nl}LINKSPEED=65${nl}"
+check 166 "RSSI=-90${nl}LINKSPEED=65${nl}"
+check 0 "FAIL${nl}"
+'

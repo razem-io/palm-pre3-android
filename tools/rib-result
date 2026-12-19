@@ -81,7 +81,11 @@ if timing:
     if future:sys.exit('Input events from the future')
 for pattern in (r'KEYPAD ambiguous=-?\d+ overflow=-?\d+ errors=-?\d+',
                 r'KEY_TIMING frames=\d+ over50=\d+ max_ms=\d+',
-                r'WPA state=[A-Z0-9_]+ saved=-?\d+ disabled=-?\d+ monitor=[01] attempts=\d+ joined=\d+ secured=\d+ lost=\d+ failures=\d+'):
+                r'WPA state=[A-Z0-9_]+ saved=-?\d+ disabled=-?\d+ monitor=[01] attempts=\d+ joined=\d+ secured=\d+ lost=\d+ failures=\d+',
+                r'HANDSHAKE bad_key=\d+ timeout=\d+ ie_mismatch=\d+ bad_mic=\d+',
+                r'SIGNAL rssi=-?\d+ speed=\d+',
+                r'DROP logged=\d+ reason=-?\d+ status=-?\d+',
+                r'TRAFFIC rx=-?\d+ tx=-?\d+ tx_dropped=-?\d+ tx_errors=-?\d+'):
     reports=re.findall('^PRE3_('+pattern+')$',data,re.M)
     if reports:print(reports[-1])
 home=re.findall(r'^PRE3_HOME before=(\d+) first=(\d+) final=(\d+)$',data,re.M)

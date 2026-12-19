@@ -25,6 +25,8 @@ static int wlan_address(void){
  * Only fixed counters cross USB. No network identifiers or raw messages. */
 static int monitor_fd=-1;
 static unsigned attempts,joined,secured,lost,failed;
+/* Separate reasons, so a rejected key is not confused with a lost frame. */
+static unsigned bad_key,auth_timeout,ie_mismatch,bad_mic;
 static void wlan_events(void){
     char buf[1024];
     for(int i=0;monitor_fd>=0 && i<64;i++){
@@ -34,6 +36,10 @@ static void wlan_events(void){
         char *p=buf;
         if(*p=='<' && p[1] && p[2]=='>')p+=3;
 #define STARTS(s) (!strncmp(p,s,sizeof(s)-1))
+        if(STARTS("WPA: 4-Way Handshake failed"))bad_key++;
+        else if(STARTS("Authentication with"))auth_timeout++;
+        else if(STARTS("WPA: IE in 3/4 msg does not match"))ie_mismatch++;
+        else if(STARTS("WPA: Invalid EAPOL-Key MIC"))bad_mic++;
         if(STARTS("Trying to associate"))attempts++;
         else if(STARTS("Associated with"))joined++;
         else if(STARTS("CTRL-EVENT-CONNECTED"))secured++;
@@ -100,6 +106,14 @@ static void link_report(void){
     wlan_events();
     printf("PRE3_WPA state=%s saved=%d disabled=%d monitor=%d attempts=%u joined=%u secured=%u lost=%u failures=%u\n",
            state,saved,disabled,monitor_fd>=0,attempts,joined,secured,lost,failed);
+    printf("PRE3_HANDSHAKE bad_key=%u timeout=%u ie_mismatch=%u bad_mic=%u\n",
+           bad_key,auth_timeout,ie_mismatch,bad_mic);
+    int rssi=0,speed=0;
+    if(up && send(fd,"SIGNAL_POLL",11,0)==11 && (n=recv(fd,b,sizeof b-1,0))>0){
+        b[n]=0;
+        sscanf(b,"RSSI=%d LINKSPEED=%d",&rssi,&speed);
+    }
+    printf("PRE3_SIGNAL rssi=%d speed=%d\n",rssi,speed);
     if(pong && send(fd,"SCAN_RESULTS",12,0)==12 && (n=recv(fd,b,sizeof b-1,0))>0){
         b[n]=0;
         char *row=strchr(b,'\n');

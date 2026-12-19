@@ -25,11 +25,13 @@ int main(void){
     monitor_fd=pair[1];
     const char *events[]={"<3>Trying to associate with test","<3>Associated with test",
         "<3>CTRL-EVENT-CONNECTED - test","CTRL-EVENT-DISCONNECTED",
-        "<3>WPA: 4-Way Handshake failed","<3>unrelated CTRL-EVENT-CONNECTED",NULL};
+        "<3>WPA: 4-Way Handshake failed","<3>Authentication with test timed out.",
+        "<3>WPA: IE in 3/4 msg does not match with IE in Beacon/ProbeResp","<3>WPA: Invalid EAPOL-Key MIC - dropping packet","<3>unrelated CTRL-EVENT-CONNECTED",NULL};
     for(int i=0;events[i];i++)
         assert(send(pair[0],events[i],strlen(events[i]),0)==(int)strlen(events[i]));
     wlan_events();
-    assert(attempts==1 && joined==1 && secured==1 && lost==1 && failed==1);
+    assert(attempts==1 && joined==1 && secured==1 && lost==1 && failed==2);
+    assert(bad_key==1 && auth_timeout==1 && ie_mismatch==1 && bad_mic==1);
     close(pair[0]);close(pair[1]);
     assert(!wlan_address());
     test_ip=0xa9fe0101;assert(!wlan_address());
