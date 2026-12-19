@@ -41,6 +41,16 @@ int main(int c,char **v){
         b[n<0?0:n]=0;
         if(strcmp(b,want[i])){printf("%s: got '%s'\n",ask[i],b);bad=1;}
     }
+    if(c>3){ /* the dialect of Android 4.4 */
+        const char *ask44[]={"IFNAME=lo PING","IFNAME=lo DRIVER MACADDR","IFNAME=lo BSS RANGE=0- MASK=0x21987","IFNAME=lo BSS RANGE=1- MASK=0x21987","IFNAME=lo PING"};
+        const char *want44[]={"PONG\n","Macaddr = 02:11:22:aa:bb:0c\n","####","","PONG\n"};
+        for(int i=0;i<5;i++){
+            send(fd,ask44[i],strlen(ask44[i]),0);
+            int n=recv(fd,b,sizeof b-1,0);
+            b[n<0?0:n]=0;
+            if(n<0||strcmp(b,want44[i])){printf("%s: got %d '%s'\n",ask44[i],n,b);bad=1;}
+        }
+    }
     unlink(here.sun_path);
     return bad;
 }

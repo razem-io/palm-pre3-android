@@ -1,0 +1,13 @@
+#!/bin/bash
+# Inside the 3.4 tree: Palm's phones start the firmware of the Wi-Fi chip
+# without its one time data, the calibration comes from the board file.
+set -euo pipefail
+f=drivers/net/wireless/ath/ath6kl/init.c
+if ! grep -q 'rib:' $f; then
+perl -0pi -e '
+$a = s/(\.id\t*= AR6003_HW_2_1_1_VERSION,.*?\.uarttx_pin\t*= 8,\n)/$1\t\t\/* rib: no OTP, so the start address is fixed *\/\n\t\t.app_start_override_addr\t= 0x945d00,\n/s;
+$b = s/\t\t\t\.otp\t\t= AR6003_HW_2_1_1_OTP_FILE,\n//;
+die "ath6kl" unless "$a$b" eq "11";
+' $f
+fi
+grep -q 'app_start_override_addr\s*= 0x945d00' $f

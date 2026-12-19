@@ -9,10 +9,10 @@ arm-linux-gnueabi-gcc -DMOCK -Wall -Os -fPIC -shared -nostdlib -o mock.so /src/t
 printf "ctrl_interface=sock\nupdate_config=1\n" >c.conf
 check() {
     rm -rf sock
-    qemu-arm -E LD_PRELOAD="/tmp/mock.so /rib/lib/rib-signal.so" -E MOCK_LEVEL="$1" /rib/ld --library-path /rib/lib /rib/wpa_supplicant -Dwext -ilo -c/tmp/c.conf -qq 2>err &
+    qemu-arm -E LD_PRELOAD="/tmp/mock.so /rib/lib/rib-signal.so" -E MOCK_LEVEL="$1" ${3:+-E RIB_IFNAME=$3} /rib/ld --library-path /rib/lib /rib/wpa_supplicant -Dwext -ilo -c/tmp/c.conf -qq 2>err &
     pid=$!
     until test -S sock/lo; do kill -0 $pid || { cat err; exit 1; }; sleep .05; done
-    qemu-arm ./client sock/lo "$2" || { cat err; exit 1; }
+    qemu-arm ./client sock/lo "$2" $3 || { cat err; exit 1; }
     kill $pid; wait $pid || true
     echo "level $1 ok"
 }
@@ -21,4 +21,20 @@ nl="
 check 201 "RSSI=-55${nl}LINKSPEED=65${nl}"
 check 166 "RSSI=-90${nl}LINKSPEED=65${nl}"
 check 0 "FAIL${nl}"
+check 201 "RSSI=-55${nl}LINKSPEED=65${nl}" lo
+# The blocks made of a table, as Android 4.4 reads them.
+sed "s/^static int blocks;/int blocks;/;s/^static size_t to_blocks/size_t to_blocks/" /src/rib-signal.c >t.c
+cat >>t.c <<C
+int main(void){
+    const char t[]="bssid / frequency / signal level / flags / ssid\n02:00:00:00:00:01\t2412\t-50\t[WPA2-PSK-CCMP][ESS]\tone two\n02:00:00:00:00:02\t5180\t-70\t\t\n";
+    char o[900];
+    size_t n=to_blocks(o,sizeof o,t,sizeof t-1);
+    write(1,o,n);
+    return 0;
+}
+C
+arm-linux-gnueabi-gcc -static -Wall -Os -Wl,-z,muldefs -o t t.c
+qemu-arm ./t >got
+printf "id=0\nbssid=02:00:00:00:00:01\nfreq=2412\nlevel=-50\ntsf=0\nflags=[WPA2-PSK-CCMP][ESS]\nssid=one two\n====\nid=1\nbssid=02:00:00:00:00:02\nfreq=5180\nlevel=-70\ntsf=0\nflags=\nssid=\n====\n####" >want
+cmp got want && echo "4.4 scan blocks ok"
 '
