@@ -5,6 +5,8 @@ docker build -t webos-android:pre3 - < Dockerfile.pre3
 target=guest
 if [[ ${1:-} == --system ]]; then target=system; fi
 if [[ ${1:-} == --armv7 ]]; then target=realview; fi
+# The system kernel plus the Ethernet chip QEMU emulates, for browser tests.
+if [[ ${1:-} == --web ]]; then target=web; fi
 git -C sources/pre3-kernel archive HEAD | docker run --network none -e TARGET="$target" --rm -i -v "$PWD/out/pre3:/out" -v "$PWD/tools/guest-init.c:/init.c:ro" webos-android:pre3 bash -ec '
 tar xf -
 sed -i "s/register const typeof(\*(p)) __r2/register typeof(*(p)) __r2/" arch/arm/include/asm/uaccess.h
@@ -23,13 +25,19 @@ if test "$TARGET" != guest; then
     sed -i -E "/(VGA_CONSOLE|VERSATILE|CPU_|VMSPLIT|CONFIG_VFP|CONFIG_NEON|CONFIG_ARCH_REALVIEW|CONFIG_BLK_DEV_INITRD|CONFIG_CMDLINE)/d" .config
     printf "%s\n" CONFIG_VGA_CONSOLE=n CONFIG_ARCH_REALVIEW=y CONFIG_MACH_REALVIEW_PBA8=y CONFIG_REALVIEW_HIGH_PHYS_OFFSET=y CONFIG_VMSPLIT_2G=y CONFIG_CPU_V7=y CONFIG_VFP=y CONFIG_NEON=y CONFIG_BLK_DEV_INITRD=y >>.config
 fi
-if test "$TARGET" = system; then
-    sed -i -E "/CONFIG_(SQUASHFS|BLK_DEV_LOOP|INPUT_EVDEV|MTD|BLK_DEV_SD)[ =]/d" .config
-    printf "%s\n" CONFIG_INPUT_EVDEV=y CONFIG_MTD=n CONFIG_BLK_DEV_SD=n CONFIG_SQUASHFS=y CONFIG_BLK_DEV_LOOP=y >>.config
+if test "$TARGET" = web; then
+    sed -i -E "/CONFIG_(SMSC911X|SMC91X|MII|PHYLIB|NET_ETHERNET)[ =]/d" .config
+    printf "%s\n" CONFIG_NET_ETHERNET=y CONFIG_MII=y CONFIG_PHYLIB=y CONFIG_SMSC911X=y >>.config
+fi
+if test "$TARGET" = system || test "$TARGET" = web; then
+    sed -i -E "/CONFIG_(SQUASHFS|BLK_DEV_LOOP|INPUT_EVDEV|MTD|BLK_DEV_SD|IPV6|IPV6_SIT)[ =]/d" .config
+    printf "%s\n" CONFIG_IPV6=y CONFIG_IPV6_SIT=n CONFIG_INPUT_EVDEV=y CONFIG_MTD=n CONFIG_BLK_DEV_SD=n CONFIG_SQUASHFS=y CONFIG_BLK_DEV_LOOP=y >>.config
     sed -i "/static struct clcd_panel xvga = {/,/^};/ {s/= 1024,/= 480,/;s/= 768,/= 800,/;s/= 15748,/= 25612,/;}" arch/arm/mach-realview/core.c
 fi
 yes "" | make oldconfig >/out/$TARGET-config.log
 cp .config /out/$TARGET.config
+if test "$TARGET" = web; then grep -qx CONFIG_SMSC911X=y .config; fi
+if test "$TARGET" = system || test "$TARGET" = web; then grep -qx CONFIG_IPV6=y .config; fi
 make -j10 -k LDFLAGS_BUILD_ID= KCFLAGS="-mno-unaligned-access -std=gnu89 -fcommon -fno-pie" HOSTCFLAGS="-O2 -fcommon" zImage
 arm-linux-gnueabi-objdump -h vmlinux | head -15
 cp arch/arm/boot/zImage /out/$TARGET-zImage'

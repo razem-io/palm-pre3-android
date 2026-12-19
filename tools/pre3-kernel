@@ -93,6 +93,9 @@ if test "$MODE" != kernel; then
         sed -i "/port->port_usb = gser;/a { extern int rib_serial_online; rib_serial_online = 1; }
         /port->port_usb = NULL;/a { extern int rib_serial_online; rib_serial_online = 0; }" drivers/usb/gadget/u_serial.c
         sed -i "s/^CONFIG_MTD=y/# CONFIG_MTD is not set/;s/^CONFIG_BLK_DEV_SD=y/# CONFIG_BLK_DEV_SD is not set/;s/^# CONFIG_SQUASHFS is not set/CONFIG_SQUASHFS=y/" .config
+        # Android 4.1 Java opens AF_INET6 sockets even for IPv4 hosts. SIT
+        # stays off because it would change struct sk_buff for ar6000.ko.
+        sed -i "s/^# CONFIG_IPV6 is not set/CONFIG_IPV6=y\n# CONFIG_IPV6_SIT is not set/" .config
         arm-linux-gnueabi-gcc $flags -DSYSTEM_TEST -static -s -Os -Wall -o /ram/init /system-init.c
     else
         rm /ram/launch
@@ -109,6 +112,7 @@ fi
 yes "" | make oldconfig > /out/oldconfig.log
 cp .config /out/$MODE.config
 if test "$STAGE" != base; then grep -qx CONFIG_USB_G_SERIAL=y .config; fi
+if test "$STAGE" = system; then grep -qx CONFIG_IPV6=y .config; grep -qx "# CONFIG_IPV6_SIT is not set" .config; fi
 grep -qx CONFIG_MACH_RIB=y .config
 if test "$MODE" != kernel; then
     grep -qx CONFIG_VMSPLIT_2G=y .config

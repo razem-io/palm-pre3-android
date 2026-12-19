@@ -95,6 +95,8 @@ with (out/'serial.log').open('wb') as log:
                     recent=(recent+buf)[-8192:]
                     if stage=='system' and not requested and b'\nPRE3_CONTROL\n' in recent:
                         requested=True
+                        clock=b'C%010d'%time.time()
+                        if '--stay' in flags and os.write(fd,clock)!=len(clock): raise OSError()
                         if '--stay' in flags:
                             sp.run(['tools/system-result','serial'],check=True)
                             keep=True

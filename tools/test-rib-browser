@@ -1,0 +1,128 @@
+#!/bin/bash
+# Run the packed browser in QEMU against two local TLS 1.2 servers, without Internet.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=out/pre3/browser-test
+rm -rf "$dest"; mkdir -p "$dest/www" "$dest/tree" "$dest/host"
+b=out/pre3/browser
+javac -nowarn -encoding UTF-8 --release 8 -cp "out/pre3/android.jar:$b/stubs:$b/classes" -d "$dest/host" tools/rib-browser/test/TargetTest.java 2>/dev/null
+java -cp "out/pre3/android.jar:$b/stubs:$b/classes:$dest/host" local.rib.browser.TargetTest
+http() { printf 'HTTP/1.1 %s\r\nConnection: close\r\nContent-Type: %s\r\n%b\r\n%s' "$2" "$3" "$4" "$5" >"$dest/www/$1"; }
+mkdir -p "$dest/www/dir"
+http start '302 Found' text/html 'Location: /dir/page\r\nSet-Cookie: pre3=ok; path=/\r\n' ''
+http dir/page '200 OK' 'text/html; charset=utf-8' '' '<!DOCTYPE html><html><head><title>Test</title><link rel="stylesheet" href="style.css"></head><body><h1>Grüße vom Pre 3</h1><p>TLS 1.2, Umleitung, Cookie, CSS und JavaScript</p><form method="post" action="https://10.0.2.2:8445/save"><input name="a" value="ä &amp; b"><input type="checkbox" name="no" value="1"><input type="submit" name="other" value="1"><input type="submit" id="go" name="go" value="ja"></form><script src="app.js"></script></body></html>'
+http dir/style.css '200 OK' text/css '' 'body{background:#003366;color:#fff;font-family:sans-serif}'
+http dir/app.js '200 OK' application/javascript '' 'window.onload=function(){var c=getComputedStyle(document.body).backgroundColor;var ok=c=="rgb(0, 51, 102)"&&document.cookie.indexOf("pre3=ok")>=0&&location.pathname=="/dir/page";setTimeout(function(){if(ok)document.getElementById("go").click();else new Image().src="/done-bad.png"},1500)};'
+http dir/posted '200 OK' 'text/html; charset=utf-8' '' '<!DOCTYPE html><html><head><title>Posted</title></head><body><h1>Formular gesendet</h1><img src="/done-ok.png"></body></html>'
+printf 'HTTP/1.1 303 See Other\r\nConnection: close\r\nLocation: https://10.0.2.2:8443/dir/posted\r\nContent-Length: 0\r\n\r\n' >"$dest/see-other"
+http done-ok.png '200 OK' image/png '' ''
+http done-bad.png '200 OK' image/png '' ''
+http untrusted '200 OK' text/html '' 'must not load'
+tools/check-pre3-ram --system >/dev/null
+test -s out/pre3/web-zImage || tools/guest-build --web >"$dest/kernel.log" 2>&1
+python3 - "$dest" <<'PY'
+import re,sys,zlib
+from pathlib import Path
+# Use the initramfs inside the verified image without touching its directory.
+z=Path('out/pre3/system/ram-zImage').read_bytes()
+v=zlib.decompress(z[z.index(b'\x1f\x8b\x08'):],31)
+pos=start=re.search(rb'070701[0-9A-Fa-f]{104}',v).start()
+while True:
+    size,n=int(v[pos+54:pos+62],16),int(v[pos+94:pos+102],16)
+    name=v[pos+110:pos+109+n]
+    pos=(pos+110+n+3&~3)+size+3&~3
+    if name==b'TRAILER!!!':break
+(Path(sys.argv[1])/'base.cpio').write_bytes(v[start:pos])
+PY
+docker run --network none --rm -v "$PWD/$dest:/out" webos-android:rib-app bash -ec '
+cd /out
+openssl req -x509 -nodes -days 30 -newkey rsa:2048 -subj "/CN=Pre3 test root" -keyout /tmp/ca.key -out /tmp/ca.crt 2>/dev/null
+openssl req -nodes -newkey rsa:2048 -subj /CN=10.0.2.2 -keyout good.key -out /tmp/good.csr 2>/dev/null
+openssl x509 -req -in /tmp/good.csr -CA /tmp/ca.crt -CAkey /tmp/ca.key -CAcreateserial -days 30 -extfile <(echo subjectAltName=IP:10.0.2.2) -out good.crt 2>/dev/null
+openssl req -x509 -nodes -days 30 -newkey rsa:2048 -subj /CN=10.0.2.2 -addext subjectAltName=IP:10.0.2.2 -keyout bad.key -out bad.crt 2>/dev/null
+cp /tmp/ca.crt tree/testca.pem
+openssl x509 -in /tmp/ca.crt -noout -subject_hash_old >ca.hash
+chmod 644 *.key *.crt ca.hash tree/testca.pem'
+docker run --network none --rm -v "$PWD/$dest:/out" -v "$PWD/tools/rib-browser/test:/src:ro" webos-android:rib arm-linux-gnueabi-gcc -static -s -Os -Wall -DNOW="$(date +%s)" "-DCA=\"$(cat "$dest/ca.hash").0\"" -o /out/tree/init /src/test-init.c
+sed '/^    start awake$/a\
+    start testweb
+' out/pre3/boot16/test.rc >"$dest/tree/init.rc"
+printf '\nservice testweb /system/bin/sh /web.sh\n    disabled\n    oneshot\n' >>"$dest/tree/init.rc"
+cat >"$dest/tree/web.sh" <<SH
+exec >/dev/console 2>&1
+mkdir /data/anr
+chmod 777 /data/anr
+/system/bin/ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up
+/system/bin/date
+ls /system/etc/security/cacerts
+i=0
+until ping -c 1 -W 2 10.0.2.2; do
+    i=\$((i+1))
+    if [ \$i -ge 5 ]; then netcfg; cat /proc/net/route /proc/net/dev; grep eth0 /proc/interrupts; echo PRE3_NET_FAILED; break; fi
+done
+am start -n local.rib.browser/.Browser -a android.intent.action.VIEW -d https://10.0.2.2:8444/untrusted
+# Opening the next address cancels this one, so let its handshake finish.
+sleep 12
+echo PRE3_UNTRUSTED_OPENED
+sleep 4
+am start -n local.rib.browser/.Browser -a android.intent.action.VIEW -d https://10.0.2.2:8443/start
+echo PRE3_WEB_STARTED >/dev/console
+/system/bin/logcat -v brief '*:S' AndroidRuntime:E ActivityManager:I dalvikvm:I &
+# A page that is still missing after 30 s gets a thread dump in logcat.
+sleep 30
+ps | while read user pid rest; do
+    case "\$rest" in *local.rib.browser) echo PRE3_DUMP \$pid; kill -3 \$pid;; esac
+done
+i=0
+until [ \$i -ge 15 ]; do
+    case "\$(cat /data/anr/traces.txt)" in *"----- end"*) break;; esac
+    i=\$((i+1)); sleep 1
+done
+cat /data/anr/traces.txt
+echo PRE3_WEB_HUNG
+SH
+(cd "$dest" && { cat base.cpio; (cd ../system; echo payload | cpio -o -H newc 2>/dev/null); (cd tree; find init init.rc web.sh testca.pem | cpio -o -H newc 2>/dev/null); } >test.cpio)
+name=pre3-web-$$
+trap 'docker rm -f "$name-qemu" "$name" >/dev/null 2>&1 || true' EXIT
+serve='openssl s_server -HTTP -tls1_2 -cipher ECDHE-RSA-AES128-SHA:@SECLEVEL=0'
+docker run -d --name "$name" --network none -w /out/www -v "$PWD/$dest:/out" webos-android:rib-app bash -c "
+{ cat ../see-other; sleep 200; } | ${serve/-HTTP/-quiet} -accept 8445 -cert ../good.crt -key ../good.key >../post.log 2>/dev/null &
+$serve -accept 8444 -cert ../bad.crt -key ../bad.key >../bad.log 2>&1 &
+$serve -accept 8443 -cert ../good.crt -key ../good.key >../good.log 2>&1" >/dev/null
+docker exec "$name" bash -c 'for p in 8443 8444; do for i in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$p) 2>/dev/null && continue 2; sleep .1; done; echo "port $p closed"; exit 1; done; echo servers reachable'
+docker run -d --name "$name-qemu" --network "container:$name" -v "$PWD/out/pre3:/guest:ro" -v "$PWD/$dest:/out" webos-android:gingerbread bash -c '
+timeout 170 qemu-system-arm -machine realview-pb-a8 -cpu cortex-a8 -m 256 -audiodev none,id=snd0 \
+ -nographic -no-reboot -nic user -monitor tcp:127.0.0.1:4444,server,nowait -kernel /guest/web-zImage -initrd /out/test.cpio \
+ -append "console=ttyAMA0 rdinit=/init mem=256M panic=-1 androidboot.hardware=pre3" >/out/armv7.log 2>&1' >/dev/null
+dump() { docker exec "$name-qemu" bash -c 'exec 3<>/dev/tcp/127.0.0.1/4444; printf "screendump /out/'"$1"'.ppm\ninfo status\n" >&3; while IFS= read -t 5 -r l <&3; do case "$l" in *"VM status"*) break;; esac; done' || true; }
+end=$((SECONDS+170)); result=timeout; refused=
+while [ $SECONDS -lt $end ]; do
+    if [ -z "$refused" ] && grep -aq '^PRE3_UNTRUSTED_OPENED' "$dest/armv7.log"; then dump untrusted; refused=1; fi
+    if grep -aq 'done-ok' "$dest/good.log" 2>/dev/null; then result=ok; break; fi
+    if grep -aqE 'No such device|PRE3_NET_FAILED|PRE3_WEB_HUNG|test-init:' "$dest/armv7.log"; then result=stuck; break; fi
+    if grep -aq 'done-bad' "$dest/good.log" 2>/dev/null; then result=bad; break; fi
+    if [ "$(docker inspect -f '{{.State.Running}}' "$name-qemu")" != true ]; then result=exited; break; fi
+    sleep .5
+done
+dump page
+for shot in page untrusted; do python3 - "$dest/$shot" <<'PY' || true
+import struct,sys,zlib
+from pathlib import Path
+d=Path(sys.argv[1]+'.ppm').read_bytes()
+_,w,h,_,px=d.split(None,4) if False else (lambda a:(a[0],a[1],a[2],a[3],d[len(d)-int(a[1])*int(a[2])*3:]))(d.split(None,4))
+w,h=int(w),int(h)
+raw=b''.join(b'\0'+px[y*w*3:(y+1)*w*3] for y in range(h))
+c=lambda k,b:struct.pack('>I',len(b))+k+b+struct.pack('>I',zlib.crc32(k+b))
+Path(sys.argv[1]+'.png').write_bytes(b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b''))
+PY
+done
+echo "page result: $result"
+grep -a FILE: "$dest/good.log" || true
+[ "$result" = ok ] || { grep -aE 'PRE3_WEB|AndroidRuntime|rib.browser' "$dest/armv7.log" | tail -30; tail -5 "$dest/good.log"; exit 1; }
+# Android closes a refused connection without a TLS alert, so the server log only
+# proves that no page was requested. The screenshot shows the browser's reason.
+if grep -aq 'FILE:' "$dest/bad.log" || ! test -s "$dest/untrusted.png"; then echo 'Untrusted certificate check failed'; cat "$dest/bad.log"; exit 1; fi
+echo "No request with an untrusted certificate, see $dest/untrusted.png"
+if grep -aq 'E/AndroidRuntime' "$dest/armv7.log"; then echo 'App crash'; grep -a 'E/AndroidRuntime' "$dest/armv7.log" | head -20; exit 1; fi
+if ! grep -aq '^POST /save ' "$dest/post.log" || ! tr -d '\r' <"$dest/post.log" | grep -aqF 'a=%C3%A4+%26+b&go=ja'; then echo 'Form check failed'; cat "$dest/post.log"; exit 1; fi
+echo BROWSER_TEST_OK

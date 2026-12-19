@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <time.h>
+#include <sys/time.h>
 #include <fcntl.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
@@ -73,6 +75,8 @@ static void radio_diag(void){
         int a,b;
         if(sscanf(p,"Disconnect Reason is %d, Status Code is %d",&a,&b)==2){drops++;reason=a;status=b;}
     }
+    /* A wrong clock makes every certificate invalid. */
+    printf("PRE3_TIME epoch=%ld\n",(long)time(NULL));
     printf("PRE3_DROP logged=%d reason=%d status=%d\n",drops,reason,status);
 #define STAT "/sys/class/net/wlan0/statistics/"
     printf("PRE3_TRAFFIC rx=%d tx=%d tx_dropped=%d tx_errors=%d\n",
@@ -240,6 +244,31 @@ static void exercise_input(int real,int tap){
     }
     printf("\nPRE3_%s before=%d first=%d final=%d\n",tap?"HOME_TAP":"HOME",before,first,last);
 }
+/* The RTC can be years behind, which breaks every HTTPS certificate. The host
+ * sends C and exactly ten digits of Unix time. Anything else is ignored. */
+static void set_clock(void){
+    char b[11]={0};
+    for(int i=0;i<10;i++){
+        struct pollfd p={1,POLLIN,0};
+        if(poll(&p,1,1000)!=1 || read(1,b+i,1)!=1 || b[i]<'0' || b[i]>'9'){puts("PRE3_CLOCK_SET invalid");return;}
+    }
+    struct timeval now={.tv_sec=strtoul(b,NULL,10)};
+    int r=now.tv_sec>1700000000 ? settimeofday(&now,NULL) : -1;
+    printf("PRE3_CLOCK_SET result=%d\n",r);
+}
+/* Forward new crash traces, at most 6 KB per heartbeat. */
+static void crash_report(void){
+    static long seen;
+    char line[256];
+    FILE *f=fopen("/data/rib-crash","r");
+    if(!f)return;
+    long limit=seen+6144;
+    if(!fseek(f,seen,SEEK_SET))
+        while(ftell(f)<limit && fgets(line,sizeof line,f))
+            if(!strncmp(line,"E/AndroidRuntime",16))printf("PRE3_CRASH %s",line);
+    seen=ftell(f);
+    fclose(f);
+}
 static void observe(void){
     setenv("ANDROID_ROOT","/system",1);
     setenv("ANDROID_DATA","/data",1);
@@ -306,6 +335,7 @@ static void observe(void){
                 if(read(1,&c,1)!=1 || c=='W')break;
                 if(c=='I')run((char *[]){"/system/bin/setprop","sys.rib.input","1",NULL});
                 if(c=='T')exercise_input(1,1);
+                if(c=='C')set_clock();
                 if(c=='P')silent_path();
                 if(c=='M'){mixer_probe();check_audio_controls();}
                 if(c=='F'&&!radio&&!access("/system/rib/ar6000.ko",R_OK)){
@@ -323,6 +353,7 @@ static void observe(void){
                     contact_report();
                     timing_report();
                     if(radio)radio_diag();
+                    crash_report();
                 }
                 if(c=='R' && !access("/data/pre3-ready",F_OK)){
                     puts("PRE3_RECOVER");

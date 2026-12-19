@@ -36,6 +36,10 @@ service wpa_supplicant /system/bin/sh /system/rib/rib-wpa.sh
     disabled
     oneshot
 
+# Java crash traces only, shown by the USB observer.
+service ribcrash /system/bin/logcat -v brief -f /data/rib-crash *:S AndroidRuntime:E
+    class main
+
 service dhcpcd_wlan0 /system/bin/dhcpcd -ABKL
     class main
     disabled
