@@ -49,6 +49,11 @@ static DEFINE_MUTEX(open_lock);		/* clocks stay on while held and in use */
 static DECLARE_WAIT_QUEUE_HEAD(ctp_wait);
 static u8 ring[RING];
 static unsigned head, tail;		/* run freely, protected by ctp_lock */
+/*
+ * Readers see data up to here. Palm's touch program forgets the beginning of a
+ * packet when the rest is not there yet, so wait until the line is quiet.
+ */
+static unsigned ready;
 static int counted;			/* bytes already taken from this packet */
 static unsigned long total, dropped, overruns, frame_errors;
 
@@ -112,6 +117,8 @@ static irqreturn_t ctp_interrupt(int irq, void *unused)
 			total++;
 		}
 	}
+	if (why & UARTDM_ISR_RXSTALE_BMSK || head - tail > RING / 2)
+		ready = head;
 	expect_packet();
 	put(RX_IRQS, UARTDM_IMR_ADDR);
 	mb();
@@ -150,7 +157,7 @@ static int ctp_open(struct inode *inode, struct file *file)
 	put(0xFF, UARTDM_CSR_ADDR);
 	put((STALE & 0x1f) | (STALE >> 5 << 7), UARTDM_IPR_ADDR);
 	put(WATERMARK, UARTDM_RFWR_ADDR);
-	head = tail = 0;
+	head = tail = ready = 0;
 	counted = 0;
 	total = dropped = overruns = frame_errors = 0;
 	mb();
@@ -207,7 +214,7 @@ static ssize_t ctp_read(struct file *file, char __user *to, size_t size,
 		size_t n = 0;
 
 		spin_lock_irq(&ctp_lock);
-		while (n < sizeof(part) && n < size - done && tail != head)
+		while (n < sizeof(part) && n < size - done && tail != ready)
 			part[n++] = ring[tail++ % RING];
 		spin_unlock_irq(&ctp_lock);
 		if (n) {
@@ -222,7 +229,7 @@ static ssize_t ctp_read(struct file *file, char __user *to, size_t size,
 			rc = -EAGAIN;
 			break;
 		}
-		rc = wait_event_interruptible(ctp_wait, head != tail);
+		rc = wait_event_interruptible(ctp_wait, ready != tail);
 		if (rc)
 			break;
 	}
@@ -233,7 +240,7 @@ static ssize_t ctp_read(struct file *file, char __user *to, size_t size,
 static unsigned int ctp_poll(struct file *file, struct poll_table_struct *wait)
 {
 	poll_wait(file, &ctp_wait, wait);
-	return head != tail ? POLLIN | POLLRDNORM : 0;
+	return ready != tail ? POLLIN | POLLRDNORM : 0;
 }
 
 /* Palm's touch program only ever asks to forget what has arrived. */
@@ -250,7 +257,7 @@ static long ctp_ioctl(struct file *file, unsigned int cmd, unsigned long what)
 		mb();
 	}
 	if (what & HSUART_RX_QUEUE)
-		tail = head;
+		tail = ready = head;
 	spin_unlock_irq(&ctp_lock);
 	return 0;
 }
