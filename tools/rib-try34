@@ -12,6 +12,8 @@ out=Path('out/pre3/k34')
 if len(sys.argv)!=2: sys.exit('Usage: rib-try34 SHA256')
 img=(out/'Pre3-34.uImage').read_bytes()
 if hashlib.sha256(img).hexdigest()!=sys.argv[1]: sys.exit('Hash mismatch')
+# bootie hangs on large images. 4033760 bytes worked, 6728608 did not.
+if len(img)>4100000: sys.exit(f'Image too large for bootie: {len(img)} bytes')
 magic,crc,_,size,load,entry,dcrc=struct.unpack_from('>7I',img)
 if (magic,load,entry,size)!=(0x27051956,0x208000,0x208000,len(img)-64) \
    or zlib.crc32(img[:4]+bytes(4)+img[8:64])!=crc or zlib.crc32(img[64:])!=dcrc:
@@ -58,7 +60,9 @@ with (out/'serial.log').open('wb') as log:
                 buf=os.read(fd,32768)
                 if not buf: raise OSError()
                 log.write(buf);log.flush();text+=buf
-                if b'PRE3_' in text: break
+                # The installed system answers instead. Later on PRE3_ also comes
+                # from the touch program inside the test image.
+                if b'RIB34_START' not in text and b'PRE3_' in text: break
                 # No picture to look at: restart the phone at once.
                 if not stop and b'RIB34_REPORT_END' in text and b'RIB34_FB pictures=' not in text:
                     stop=True;os.write(fd,b'W')
