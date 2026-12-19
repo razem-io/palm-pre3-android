@@ -3,9 +3,27 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include <hardware/lights.h>
+/* The touch screen draws its power from the display light's supply. Palm's
+ * driver refuses to switch the light off while the touch screen needs it. The
+ * touch program answers once it has released the supply. */
+static void touch_power(int on){
+    struct sockaddr_un a={.sun_family=AF_UNIX,.sun_path="\0rib-panel"};
+    struct timeval limit={1,0};
+    char c=on?'1':'0';
+    int fd=socket(AF_UNIX,SOCK_STREAM,0);
+    if(fd<0)return;
+    setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&limit,sizeof limit);
+    if(!connect(fd,(struct sockaddr *)&a,offsetof(struct sockaddr_un,sun_path)+10)&&send(fd,&c,1,MSG_NOSIGNAL)==1)
+        recv(fd,&c,1,0);
+    close(fd);
+}
 static int set(const char *led,const struct light_state_t *s){
     char path[64],text[12];
     unsigned c=s->color&0xffffff;
@@ -20,7 +38,16 @@ static int set(const char *led,const struct light_state_t *s){
     close(fd);
     return r;
 }
-static int set_lcd(struct light_device_t *d,const struct light_state_t *s){(void)d;return set("lcd",s);}
+static int set_lcd(struct light_device_t *d,const struct light_state_t *s){
+    static int lit=-1;
+    int on=(s->color&0xffffff)!=0;
+    (void)d;
+    if(lit&&!on)touch_power(0);
+    int r=set("lcd",s);
+    if(lit!=on&&on)touch_power(1);
+    lit=on;
+    return r;
+}
 static int set_keypad(struct light_device_t *d,const struct light_state_t *s){(void)d;return set("keypad",s);}
 static int close_light(struct hw_device_t *d){free(d);return 0;}
 static int open_light(const struct hw_module_t *module,const char *name,struct hw_device_t **out){

@@ -12,6 +12,9 @@
 #include <string.h>
 #include <signal.h>
 #include <ucontext.h>
+#include <stddef.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 static uintptr_t plugin;
 static void fault(int sig,siginfo_t *info,void *v){
     ucontext_t *c=v;
@@ -52,6 +55,43 @@ static int setup(void){
        ioctl(fd,UI_DEV_CREATE))return 1;
     return 0;
 }
+/* The lights module asks for the touch screen to stop before the light goes off
+ * and to start again afterwards. The plugin resets the chip on resume, because
+ * it loses its supply in between. */
+static void supply(const char *on){
+    int f=open("/sys/devices/platform/cy8ctma300/vcpin",O_WRONLY);
+    if(f<0)return;
+    if(write(f,on,1)!=1)perror("PRE3_PANEL_SUPPLY");
+    close(f);
+}
+static void serve(int (*suspend)(void),int (*resume)(void)){
+    struct sockaddr_un a={.sun_family=AF_UNIX,.sun_path="\0rib-panel"};
+    int on=1,s=socket(AF_UNIX,SOCK_STREAM,0);
+    if(s<0||bind(s,(void *)&a,offsetof(struct sockaddr_un,sun_path)+10)||listen(s,4)){perror("PRE3_PANEL_SOCKET");return;}
+    for(;;){
+        struct {int pid;unsigned uid,gid;} who={0,~0u,~0u};
+        socklen_t n=sizeof who;
+        struct timeval limit={1,0};
+        char c=0;
+        int f=accept(s,NULL,NULL);
+        if(f<0)continue;
+        setsockopt(f,SOL_SOCKET,SO_RCVTIMEO,&limit,sizeof limit);
+        /* Only Android's system process and root may switch the panel. */
+        int ok=!getsockopt(f,SOL_SOCKET,17,&who,&n)&&(who.uid==0||who.uid==1000)&&read(f,&c,1)==1;
+        if(ok&&c=='0'&&on){
+            on=0;
+            suspend();
+            if(primary>=0){emit(EV_KEY,BTN_TOUCH,0);emit(EV_SYN,SYN_REPORT,0);primary=-1;}
+            supply("0");
+        }else if(ok&&c=='1'&&!on){
+            on=2;
+            supply("1");
+        }
+        if(ok)send(f,&c,1,MSG_NOSIGNAL);
+        close(f);
+        if(on==2){on=1;printf("PRE3_PANEL_RESUME %d\n",resume());}
+    }
+}
 static void panel(void){
     void *lib=dlopen("libhidtouchpanel.so",RTLD_NOW);
     if(!lib){puts(dlerror());return;}
@@ -72,6 +112,8 @@ static void panel(void){
     puts("PRE3_PANEL_READY");
     ready=1;
     puts("PRE3_PANEL_NATIVE");
+    /* Entries 3 and 4 of the plugin's table. */
+    serve((void*)(base+0x40d4),(void*)(base+0x4630));
     for(;;)pause();
 }
 void _start(void){
