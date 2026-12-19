@@ -367,4 +367,8 @@ Eine USB-Verbindung zum Computer hält das Telefon wach. `sleep` trennt sie, sch
 - Die Aufwachroutine lag im zweiten Megabyte des Kernels. Palm bildet nur das erste ab. Das Telefon startete deshalb neu, statt aufzuwachen.
 - Die Displayverbindung galt beim Aufwachen bereits als eingeschaltet. Das Display erhielt keinen Einschaltbefehl und blieb bei leuchtendem Hintergrund schwarz.
 
-Image `ed450881284d35517563fa6b6a82c37d42541a6b788aa2b6044b55a379e72b2e` schlief 20 Sekunden, wachte durch den Timer auf und schaltete Beleuchtung und Display ein. Vom simulierten Tastendruck bis zur Beleuchtung vergingen 455 ms. Der Nutzer bestätigte danach ein farbiges Bild. Die Zeit vom echten Tastendruck im Tiefschlaf bis zum Bild, das Wecken über die Tastatur, Android-Wecker und der Verbrauch über Nacht sind nicht gemessen.
+Touchscreen und Beleuchtung teilen sich den Spannungswandler LM3528. Palms Treiber schaltet das Licht nicht aus, solange der Touchscreen Strom braucht. Das Lichtmodul bittet deshalb vorher das Touch-Programm, HidSuspend aus Palms Plugin aufzurufen und die Versorgung freizugeben. Nach dem Einschalten startet HidResume den Touch-Chip neu. Ohne diesen Neustart reagierte er nicht mehr.
+
+`dark` schaltet das Display zehnmal aus und ein. Image `7a33f170f6e612f9964888177959e61eb7050bfde9208c9999f2547392ce87c1` wurde dabei zehnmal dunkel, ohne verweigertes Ausschalten und ohne Phantom-Berührung. Der Nutzer bestätigte ein ganz dunkles Display und einen danach reagierenden Touchscreen.
+
+Image `ed450881284d35517563fa6b6a82c37d42541a6b788aa2b6044b55a379e72b2e` schlief 20 Sekunden, wachte durch den Timer auf und schaltete Beleuchtung und Display ein. Vom simulierten Tastendruck bis zur Beleuchtung vergingen 455 ms. Der Nutzer bestätigte danach ein farbiges Bild. Das Einschalten per Taste empfand er im installierten System als verzögerungsfrei. Das Wecken über die Tastatur, Android-Wecker und der Verbrauch über Nacht sind nicht gemessen.
