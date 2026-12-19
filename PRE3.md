@@ -355,7 +355,9 @@ Eine neue Version zuerst mit `--allow-install` aus dem RAM starten und testen. `
 
 ### Uhr
 
-Die Uhr des Modems geht Jahre nach, läuft aber über Neustarts weiter. Dieser Kernel kann sie nicht stellen. /data/rib-clock enthält deshalb den Abstand zur richtigen Zeit. Er wird vor dem Start von Android angewendet. Nach einem Neustart aus dem internen Speicher stimmte die Zeit. Zeitabgleich über WLAN und ein Start nach Akkuentnahme sind nicht geprüft.
+Die Uhr des Modems beginnt nach jedem Neustart im Januar 2010. Dieser Kernel kann sie nicht stellen. Der Sekundenzähler im PM8058 läuft dagegen über Neustarts weiter. Der Kernel bietet ihn nur lesend unter /sys/module/pmic8058/parameters/counter an. /data/rib-clock enthält den Abstand zur richtigen Zeit, der vor dem Start von Android angewendet wird. Ohne nutzbaren Zähler gilt die zuletzt gespeicherte Zeit.
+
+Image `14bb7b955a1819680e56e625d796ffda8463d0209c7629fd9fa5e338348f0d45` ist installiert. Nach einem Neustart aus dem internen Speicher meldete PRE3_CLOCK_SET eine Abweichung von 0 Sekunden zum Mac (`off`). Der Mac sendet die Zeit erst nach dem ersten Lebenszeichen, weil das startende Telefon sie sonst verspätet liest und dadurch falsch stellt. Zeitabgleich über WLAN und ein Start nach Akkuentnahme sind nicht geprüft.
 
 ### Schlafmodus
 
