@@ -1,0 +1,24 @@
+#!/bin/bash
+# Inside the 3.4 tree: the cache call for graphics buffers used the address of
+# the last process that mapped the buffer. Take the caller's own mapping.
+set -euo pipefail
+f=drivers/staging/android/ashmem.c
+if ! grep -q 'rib:' $f; then
+perl -0pi -e '
+$a = s/(static int ashmem_cache_op.*?)\tif \(!asma->vm_start\)\n\t\treturn -EINVAL;\n\n(\tdown_read[^\n]*\n).*?(#ifndef CONFIG_OUTER_CACHE)/$1$2
+	\/* rib: the mapping of this process *\/
+	for (vma = current->mm->mmap; vma; vma = vma->vm_next)
+		if (asma->file && vma->vm_file == asma->file && !vma->vm_pgoff)
+			break;
+	if (!vma || asma->size > vma->vm_end - vma->vm_start) {
+		ret = -EINVAL;
+		goto done;
+	}
+$3/s;
+$b = s/cache_func\(asma->vm_start, asma->size, 0\)/cache_func(vma->vm_start, asma->size, 0)/;
+$c = s/for \(vaddr = asma->vm_start; vaddr < asma->vm_start \+ asma->size;/for (vaddr = vma->vm_start; vaddr < vma->vm_start + asma->size;/;
+$d = s/(if \(!physaddr\)) *\n\t\t\treturn -EINVAL;/$1 {\n\t\t\tret = -EINVAL;\n\t\t\tgoto done;\n\t\t}/;
+die "ashmem $a$b$c$d" unless "$a$b$c$d" eq "1111";
+' $f
+fi
+grep -q 'rib:' $f
