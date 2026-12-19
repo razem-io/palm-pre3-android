@@ -385,14 +385,19 @@ Unterschiede zur Xperia-Platine: Der gemeinsame Speicher mit dem Modem liegt bei
 
 Interner Speicher am 19.12.2026 mit Image `b54b3d074345de79adea4b0f8c5819982dec01a41ae4c0f534406e719c19c76f`: Alle 84525056 Bytes des installierten Systems stimmen mit der Prüfsumme überein, gelesen mit 36 MB/s. Öffnen zum Schreiben und ein unbenutzter Befehl wurden abgelehnt.
 
+Display am 19.12.2026 mit Image `9f657b7f14b3a7f03abe8bd80dce6b72c1ab7ffb2eb3c1cd981d6d7bd16c6196`: Der Displaychip antwortet (Kennung 0x6), 120 Testbilder liefen mit 59,6 pro Sekunde, Aus- und Einschalten meldete keinen Fehler. Das Testbild zeigt einen weißen Rahmen, Streifen in Rot, Grün und Blau, Graustufen und einen wandernden weißen Block.
+
+Zwei Fallen: Sonys Kernel vergrößert die Befehlspakete zum Display, den Speicher dafür aber nur mit `CONFIG_SEMC_PLATFORM`; sonst passt ein einziger Befehl hinein und das Einschalten hängt. Der Bildspeicher darf erst in `init_early` angefordert werden. Bleibt ein Testimage vor dem USB-Start hängen, zeigt der Mac weiter „bootie“ an, aber `novacom -l` bleibt leer; dann hilft nur der Akku. Hängt ein Treiber später, startet ein Zeitgeber das Telefon nach 130 Sekunden neu.
+
 | Teil | Stand in 3.4 |
 | --- | --- |
 | Interner Speicher | liest, Schreiben gesperrt |
 | Grafikchip | Treiber vorhanden |
 | WLAN | ath6kl vorhanden, Eignung für den AR6003 am Pre 3 ungeprüft |
 | Tastatur, PM8058 | Treiber vorhanden, Tastenbelegung zu übertragen |
-| Display nt35560 | MDDI vorhanden, Paneltreiber fehlt (220 Zeilen) |
-| Displaylicht LM3528, Tastenlicht LM8502 | fehlt (541 und 1781 Zeilen) |
+| Display nt35560 | läuft mit 60 Bildern pro Sekunde, Bild noch nicht mit den Augen geprüft |
+| Displaylicht LM3528 | Palms Treiber läuft auf der festen Helligkeit 40 |
+| Tastenlicht LM8502 | fehlt (1781 Zeilen) |
 | Touch | fehlt, dazu die schnelle serielle Schnittstelle (670 und 2465 Zeilen) |
 | Tasten und Schieber | fehlt (802 Zeilen) |
 | Akkuchip A6, Ladechip SMB339 | fehlt (rund 7100 und 353 Zeilen) |
