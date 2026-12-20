@@ -2,6 +2,7 @@
  * it does not write to the internal storage unless the host asks to install.
  * With the file /rib-internal it starts the installed Android instead. */
 #define _GNU_SOURCE
+#include <ftw.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>

@@ -20,7 +20,8 @@ bootie start Android 4.4 from now on and "boot41" the old Android 4.1.2.
 
 --android81 FILE does the same with Android 8.1 (rib81/pack) and the 3.4.113
 kernel. The package is sent only once and stays in the data area of the phone,
-its user data too. Results are in out/pre3/k81.
+its user data too, unless RIB_FRESH=1 asks for a first start. Files changed
+since then come in a small second package. Results are in out/pre3/k81.
 
 --internal FILE starts the installed Android 4.4 once with the kernel from this
 computer, SHA256 is that of Pre3-34-internal.uImage. --attach FILE talks to the
@@ -152,10 +153,12 @@ def session(fd,steps):
             data=package((home/'payload').read_bytes())
             if eight:
                 # The phone keeps the package and only asks for a new one.
-                put(b'B'+data[:72])
+                patch=home/'patch'
+                patch=package(patch.read_bytes() if patch.exists() else b'')
+                put(b'B'+data[:72]+patch[:72]+(b'1' if os.environ.get('RIB_FRESH') else b'0'))
                 answer=until(lambda n,d:n=='line' and d.startswith((b'RIB34_SEND',b'RIB34_ANDROID')),60)
                 if not answer or b'ANDROID' in answer: return False
-                data=data[72:] if answer.endswith(b'1') else b''
+                data=(data[72:] if answer.endswith(b'1') else b'')+patch[72:]
             else: data=b'A'+data
             put(data)
             print('payload sent',round(time.monotonic()-begin,1),flush=True)
