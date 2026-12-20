@@ -23,6 +23,45 @@ $b = s/"rmnet%d", rmnet_setup/"rmnet%d", NET_NAME_ENUM, rmnet_setup/;
 $c = s/#include <mach\/msm_smd.h>/$&\n\n#define ARPHRD_RAWIP\t530\t\/* from 3.4, 4.9 has no number for it *\//;
 die "rmnet $a $b $c" unless "$a$b$c" eq "111";
 ' msm_rmnet.c
+# Alarms of Android end the sleep. For this the kernel must know that the clock
+# can wake the phone. It sets the alarm on the way to sleep, possibly after the
+# clock driver itself has been stopped, and by the time of the modem.
+perl -0pi -e '
+$a = s/\trtc_pdata->rtc = rtc_device_register\(/\tdevice_init_wakeup(&pdev->dev, 1);\n$&/;
+$b = s/unsigned long now = get_seconds\(\);/struct rtc_time tm;\n\tunsigned long now;\n\tint rc;/;
+$c = s/(a->enabled\) \{\n\t\trtc_pdata->rtcalarm_time = 0;)/$1\n\t\tmsm_pm_set_max_sleep_time(0);/;
+$d = s/\t\} else\n\t\trtc_tm_to_time\(&a->time, &\(rtc_pdata->rtcalarm_time\)\);\n/\t}\n\trc = msmrtc_timeremote_read_time(dev, &tm);\n\tif (rc)\n\t\treturn rc;\n\trtc_tm_to_time(&tm, &now);\n\trtc_tm_to_time(&a->time, &rtc_pdata->rtcalarm_time);\n/;
+$e = s/if \(now > rtc_pdata->rtcalarm_time\) (\{.*?\n\t\}\n)/if (now >= rtc_pdata->rtcalarm_time) $1\tmsm_pm_set_max_sleep_time((s64)(rtc_pdata->rtcalarm_time - now) *\n\t\t\t\t  NSEC_PER_SEC);\n/s;
+# The answer of the modem would count as a reason to stay awake, so the time is
+# asked for once and then follows the clock of Linux.
+$f = s/msmrtc_timeremote_read_time\((dev|&dev->dev), &tm\)/rib_read_time($1, &tm)/g;
+$g = s/(\.read_time\t= )msmrtc_timeremote_read_time,/$1rib_read_time,/;
+$h = s/static int\nmsmrtc_virtual_alarm_set\(/static int rib_read_time(struct device *dev, struct rtc_time *tm)
+{
+	s64 up = ktime_divns(ktime_get_boottime(), NSEC_PER_SEC);
+	unsigned long time;
+	int rc;
+
+	if (!rib_time_known) {
+		rib_time_known = true;
+		rc = msmrtc_timeremote_read_time(dev, tm);
+		if (rc) {
+			rib_time_known = false;
+			return rc;
+		}
+		rtc_tm_to_time(tm, &time);
+		rib_time_offset = time - up;
+	}
+	rtc_time_to_tm(up + rib_time_offset, tm);
+	return 0;
+}
+
+$&/;
+$i = s/static int\nmsmrtc_timeremote_set_time\(/static bool rib_time_known;\nstatic s64 rib_time_offset;\n\n$&/;
+$j = s/(rtc time \(TOD\) could not be set.*?\n\t\}\n)/$1\trib_time_known = false;\n/s;
+$k = s/(if \(rtc_cb->event == EVENT_TOD_CHANGE\) \{\n)/$1\t\trib_time_known = false;\n/;
+die "clock $a $b $c $d $e $f $g $h $i $j $k" unless "$a$b$c$d$e$f$g$h$i$j$k" eq "11111311111";
+' rtc-msm.c
 # Since 4.1 a supply is described apart from its state.
 perl -0pi -e '
 $a = s/p->type\b/p->desc->type/g;

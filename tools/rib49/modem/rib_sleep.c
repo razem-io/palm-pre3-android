@@ -73,7 +73,7 @@ static struct rib_pins_asleep *pins;
 static u32 __iomem *vector;	/* the processor starts at address 0 */
 static u32 max_ticks;
 
-/* For tests: the modem ends the next sleep after this many seconds. */
+/* For tests: the modem ends the next sleep after this many seconds at most. */
 static unsigned int wake_after;
 module_param(wake_after, uint, 0644);
 static unsigned int naps, refused;
@@ -196,7 +196,7 @@ static int lose_state(int (*how)(unsigned long))
 
 static int rib_sleep_enter(suspend_state_t state)
 {
-	u32 old[2];
+	u32 old[2], ticks;
 	int i, rc = -EAGAIN;
 	bool off = false;
 
@@ -210,15 +210,17 @@ static int rib_sleep_enter(suspend_state_t state)
 		pr_info("rib: no sleep, modem not ready\n");
 		return -EBUSY;
 	}
+	ticks = max_ticks;
 	if (wake_after) {
-		max_ticks = min_t(u64, (u64)wake_after * SCLK_HZ, SCLK_LIMIT);
+		ticks = min_not_zero(ticks, (u32)min_t(u64, SCLK_LIMIT,
+						(u64)wake_after * SCLK_HZ));
 		wake_after = 0;
 	}
 
 	memset(data, 0, sizeof(*data));
 	data->irq_mask = msm_irq_sleep_mask();
 	msm_gpio_enter_sleep(pins);
-	data->sleep_time = max_ticks;
+	data->sleep_time = ticks;
 	data->resources_used = MEMORY_KEEPS_DATA;
 	smsm_change_state(SMSM_APPS_DEM, SLAVE_RUN, SLAVE_PWRC | SLAVE_SUSPEND);
 	if (!wait_for(MASTER_RSA, "going to sleep"))
@@ -261,8 +263,9 @@ static int rib_sleep_enter(suspend_state_t state)
 	smsm_change_state(SMSM_APPS_DEM, SLAVE_PWRC | SLAVE_SUSPEND,
 			  SLAVE_WFPI);
 	if (wait_for(MASTER_RUN, "running again")) {
-		pr_info("rib: slept, reason %x, interrupts %x\n",
-			data->wakeup_reason, data->pending_irqs);
+		pr_info("rib: slept, limit %u s, reason %x, interrupts %x\n",
+			ticks / SCLK_HZ, data->wakeup_reason,
+			data->pending_irqs);
 		msm_irq_replay(data->pending_irqs);
 		rc = 0;
 		naps++;
