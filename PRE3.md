@@ -581,8 +581,10 @@ Ein volles Paket ist rund 310 MB groß. Das Telefon packt es einmal in die 670 M
 | Mikrofon | nimmt mit `rib-mic` auf, in einer App ungeprüft |
 | Ton | Wiedergabe läuft bis zum Treiber, hörbar noch ungeprüft |
 | Laden | wird erkannt |
+| Frontkamera | Sucher mit 30 Bildern pro Sekunde, Foto als JPEG, beides mit den Farbbalken des Sensors geprüft. Richtung bei echtem Licht ungeprüft (`persist.rib.camera.angle`, angenommen 270). Kein Video |
+| GPS | Empfänger im Modem sucht und meldet jede Sekunde, geht beim Verlassen der App aus. Im Haus keine Satelliten, eine Position im Freien ist ungeprüft |
 
-Offen: Telefonie, Kamera, Bluetooth, GPS, Kopfhörer und ein Dauertest. Der Kernel 3.4.113 hat die alte Weckerschnittstelle nicht mehr, deshalb läuft Android 4.4 nur mit 3.4.82. USB-Zugriff mit Root-Rechten ist noch an und muss vor dem Alltag abgeschaltet werden.
+Offen: Telefonie, Rückkamera, Bluetooth und Kopfhörer. Der Kernel 3.4.113 hat die alte Weckerschnittstelle nicht mehr, deshalb läuft Android 4.4 nur mit 3.4.82. USB-Zugriff mit Root-Rechten ist noch an und muss vor dem Alltag abgeschaltet werden.
 
 Fehler, die leicht wiederkommen:
 
@@ -595,3 +597,9 @@ Fehler, die leicht wiederkommen:
 - Der Grafikspeicher braucht festgehaltene Seiten (`patch-pin`). Sonst verschiebt der Kernel sie bei Speichernot, und auf dem Bildschirm stehen Linien.
 - Die Sicherheitsuhr `alive` nimmt höchstens 600 Sekunden an und verwirft größere Werte ohne Meldung.
 - `am start -W` wartet hinter dem Sperrbildschirm endlos. Vorher `wm dismiss-keyguard`.
+- Das Modem schickt GPS-Ereignisse als Aufrufe auf derselben Verbindung zurück, über die der Auftrag kam (`/dev/oncrpc/3000008c:00050000`). Ein eigens angemeldeter Rückrufdienst bleibt stumm, und der Kernel entfernt ihn nach dem Programmende nicht.
+- Das neue Fotomodul der Kamera-App verlangt eine Rückkamera und zeigt sonst nur einen Fehler. `prepare` schaltet auf das alte um.
+- Für die WLAN-Firmware braucht der Kernel keinen zusammenhängenden Speicherblock mehr (`vmalloc`). Vorher fehlte WLAN nach einem Start mit zerstückeltem Speicher.
+- `CONFIG_FB_EARLYSUSPEND` gehört aus. Es wartet beim Ausschalten des Bildschirms eine Sekunde auf ein Bild, das Android 8 nicht mehr liefert.
+
+`rib-gps SEKUNDEN` sucht ohne Android nach Satelliten und zeigt nie den Ort. Es startet und beendet nur eine Suche, Einstellungen im Modem bleiben unverändert.
