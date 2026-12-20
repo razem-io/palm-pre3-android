@@ -22,3 +22,6 @@ grep -q qtaguid net/ipv4/af_inet.c || perl -0pi -e '
 $a = s/#include <linux\/slab.h>\n/$&#include <linux\/netfilter\/xt_qtaguid.h>\n/;
 $b = s/(int inet_release\(struct socket \*sock\)\n.*?\t\tlong timeout;\n\n)/$1#ifdef CONFIG_NETFILTER_XT_MATCH_QTAGUID\n\t\tqtaguid_untag(sock, true);\n#endif\n/s;
 die "qtaguid inet $a$b" unless "$a$b" eq "11";' net/ipv4/af_inet.c
+# Reading a setting that can only be written stopped the whole phone.
+f=drivers/cpufreq/cpufreq_governor_attr_set.c
+grep -q 'rib:' $f || perl -0pi -e 's/\treturn gattr->show\(to_gov_attr_set\(kobj\), buf\);/\tif (!gattr->show)	\/* rib: boostpulse *\/\n\t\treturn -EIO;\n$&/ == 1 or die "governor_show"' $f
