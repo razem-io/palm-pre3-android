@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Hear the phone with its own microphone, so that nobody has to listen.
+
+"rib-tone steps" prints the lines for rib-try34: the phone plays silence, then
+440 Hz for twelve seconds each, and records a moment of both. "rib-tone FILE"
+reads the output of rib-try34 and shows how loud some tones were. The tone can
+be heard in the room. It needs out/pre3/hal/tone.jar (RibTone.java)."""
+import base64, math, re, struct, sys, textwrap
+from pathlib import Path
+
+JAR=Path(__file__).resolve().parent.parent/'out/pre3/hal/tone.jar'
+T='run cd /data/local/tmp; '
+def steps():
+    yield 'run rm -f /data/local/tmp/t.b64'
+    for part in textwrap.wrap(base64.b64encode(JAR.read_bytes()).decode(),340):
+        yield 'run printf %s '+part+' >> /data/local/tmp/t.b64'
+    yield T+'base64 -d t.b64 > tone.jar; rm t.b64; media volume --stream 3 --get | grep -oE "is [0-9]+" | cut -c4- > vol; media volume --stream 3 --set 15 >/dev/null 2>&1'
+    for name,level in (('still',0),('tone',16000)):
+        yield T+f'export CLASSPATH=$PWD/tone.jar; rm -f t.txt; (app_process /system/bin RibTone play 12 {level} > t.txt 2>&1 &); n=0; until grep -q RUNNING /proc/asound/card0/pcm0p/sub0/status; do sleep .3; n=$((n+1)); [ $n -gt 60 ] && break; done; sleep 1; rib-mic m.raw | tail -3'
+        yield T+f'echo "== {name}"; dd if=m.raw bs=4096 skip=60 count=4 2>/dev/null | base64'
+        yield T+'n=0; until grep -q TONE t.txt; do sleep .5; n=$((n+1)); [ $n -gt 40 ] && break; done; cat t.txt'
+    yield T+'media volume --stream 3 --set $(cat vol) >/dev/null 2>&1; rm -f m.raw t.txt vol tone.jar'
+
+def loud(x,f):
+    w=2*math.pi*f/48000
+    return 4*math.hypot(sum(v*math.cos(w*i) for i,v in enumerate(x)),sum(v*math.sin(w*i) for i,v in enumerate(x)))/len(x)
+
+if sys.argv[1:]==['steps']: print(*steps(),sep='\n')
+elif len(sys.argv)==2:
+    got={}
+    for m in re.finditer(r'^== (\w+)\r?\n((?:[A-Za-z0-9+/=]+\r?\n)+)',Path(sys.argv[1]).read_text(errors='replace'),re.M):
+        raw=base64.b64decode(''.join(m[2].split()))
+        x=struct.unpack('<%dh'%(len(raw)//2),raw)[::2]
+        middle=sum(x)/len(x)
+        x=[(v-middle)*(.5-.5*math.cos(2*math.pi*i/len(x))) for i,v in enumerate(x)]
+        got[m[1]]=loud(x,440)
+        print(m[1],*(f'{f} Hz: {loud(x,f):.0f}' for f in (440,300,600,880,1320)),sep='  ')
+    ok=got.get('tone',0)>200 and got['tone']>20*got.get('still',1e9)
+    print('sound and microphone work' if ok else 'NOT HEARD')
+    sys.exit(not ok)
+else: sys.exit(__doc__)
