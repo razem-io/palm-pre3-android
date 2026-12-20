@@ -34,10 +34,6 @@
 #define __devexit_p(x)		x
 #define INIT_COMPLETION(x)	reinit_completion(&(x))
 
-/* Fences of 3.4. The files of this phone use genlock instead. */
-struct sync_timeline { int unused; };
-struct sync_pt { int unused; };
-
 /* This chip has the old MMU inside the graphics part only. */
 #define msm_soc_version_supports_iommu_v1()	0
 #define cpu_is_msm8960()	0

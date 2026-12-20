@@ -8,4 +8,4 @@ obj-y += adreno_snapshot.o adreno_a2xx.o adreno_a2xx_trace.o
 obj-y += adreno_a2xx_snapshot.o adreno_a3xx.o adreno_a3xx_trace.o
 obj-y += adreno_a3xx_snapshot.o
 obj-$(CONFIG_DEBUG_FS) += kgsl_debugfs.o adreno_debugfs.o
-obj-y += genlock.o rib_gpu.o
+obj-y += genlock.o kgsl_sync.o rib_gpu.o
