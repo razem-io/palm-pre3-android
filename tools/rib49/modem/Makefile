@@ -10,3 +10,4 @@ obj-y += rpc_server_dog_keepalive.o rpc_server_time_remote.o rpc_dog_keepalive.o
 obj-y += smd_rpc_sym.o rib_smd.o i2c-msm.o rtc-msm.o
 obj-y += rib_sleep.o rib_resume.o scorpion_arch_init.o
 obj-$(CONFIG_POWER_SUPPLY) += rib_power.o
+obj-$(CONFIG_MMC_MSM) += rib_wifi.o

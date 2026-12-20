@@ -1,0 +1,51 @@
+#!/bin/bash
+# Inside the 4.9 tree: the Wi-Fi driver for this phone, as in
+# tools/rib34/patch-wifi.
+set -euo pipefail
+d=drivers/net/wireless/ath/ath6kl
+if ! grep -q 'rib:' $d/init.c; then
+perl -0pi -e '
+# Palm starts the firmware without the one time data of the chip, the
+# calibration comes from the board file.
+$a = s/(\.id\t*= AR6003_HW_2_1_1_VERSION,.*?\.uarttx_pin\t*= 8,\n)/$1\t\t\/* rib: no OTP, so the start address is fixed *\/\n\t\t.app_start_override_addr\t= 0x945d00,\n/s;
+$b = s/\t\t\t\.otp\t\t= AR6003_HW_2_1_1_OTP_FILE,\n//;
+# Memory in one piece runs out after a while.
+$c = s/\t\*fw = kmemdup\(fw_entry->data, fw_entry->size, GFP_KERNEL\);\n\n\tif \(\*fw == NULL\)\n\t\tret = -ENOMEM;\n/\t*fw = vmalloc(fw_entry->size);\n\n\tif (*fw == NULL)\n\t\tret = -ENOMEM;\n\telse\n\t\tmemcpy(*fw, fw_entry->data, fw_entry->size);\n/;
+die "ath6kl $a $b $c" unless "$a$b$c" eq "111";
+' $d/init.c
+perl -0pi -e '
+$a = s/\t[kv]free\(ar->(fw_board|fw_otp|fw|fw_patch|fw_testscript)\);\n/\tkvfree(ar->$1);\n/g;
+$b = s/(#include <linux\/moduleparam.h>\n)/$1#include <linux\/mm.h>\n/;
+die "free $a $b" unless "$a$b" eq "51";
+' $d/core.c
+perl -0pi -e '
+$a = s/(\tsinfo->signal = vif->target_stats.cs_rssi;\n)/\t\/* rib: Android asks for these even when they are zero *\/\n\tsinfo->tx_packets = vif->target_stats.tx_pkt;\n\tsinfo->tx_failed = vif->target_stats.tx_err;\n\tsinfo->filled |= BIT(NL80211_STA_INFO_TX_PACKETS) |\n\t\t\t BIT(NL80211_STA_INFO_TX_FAILED);\n\n$1/;
+die "station" unless $a == 1;
+' $d/cfg80211.c
+fi
+# Palm's firmware never confirms that the phone goes to sleep. 3.4 did not ask.
+# It does speak 802.11n, also with WPA2, but does not announce what the newer
+# driver looks for.
+if ! grep -q 'rib: no confirmation' $d/cfg80211.c; then
+perl -0pi -e '
+$a = s/(\tath6kl_tx_data_cleanup\(ar\);\n\n)\tret = ath6kl_cfg80211_host_sleep\(ar, vif\);\n\tif \(ret\)\n\t\treturn ret;\n\n(\treturn 0;\n\}\n\nstatic int ath6kl_cfg80211_deepsleep_resume)/$1\t\/* rib: no confirmation of sleep, only wait until all is sent *\/
+	if (!wait_event_timeout(ar->event_wq, is_ctrl_ep_empty(ar),
+				WMI_TIMEOUT))
+		return -ETIMEDOUT;
+
+$2/;
+$b = s/\tif \(!\(ht &&\n\t      test_bit\(ATH6KL_FW_CAPABILITY_RSN_CAP_OVERRIDE,\n\t\t       ar->fw_capabilities\)\)\) \{\n/\tif (!ht) {\n/;
+$c = s/\n\t\tif \(ht\)\n\t\t\tath6kl_err\("Firmware lacks RSN-CAP-OVERRIDE, so HT \(802.11n\) is disabled."\);\n//;
+die "ath6kl sleep $a $b $c" unless "$a$b$c" eq "111";
+' $d/cfg80211.c
+fi
+grep -q 'app_start_override_addr\s*= 0x945d00' $d/init.c
+grep -q 'kvfree(ar->fw);' $d/core.c
+# The chip has a supply of its own and stays on in sleep. Looking for it like
+# for a new card fails afterwards.
+f=drivers/mmc/core/sdio.c
+sed -i '/No need to reinitialize powered-resumed nonremovable/,/mmc_card_keep_power/s/if (mmc_card_is_removable(host) || !mmc_card_keep_power(host))/if (!mmc_card_keep_power(host))/' $f
+test "$(sed -n '/No need to reinitialize powered-resumed/,+1p' $f | grep -c 'if (!mmc_card_keep_power(host)) {')" = 1
+f=arch/arm/mach-msm/devices-msm7x30.c
+grep -q SDC3_CLK $f || sed -i 's/^\tCLK_PCOM("sdc_pclk",\tSDC2_P_CLK,.*/&\n\tCLK_PCOM("sdc_clk",\tSDC3_CLK,\t"msm_sdcc.3", OFF),\n\tCLK_PCOM("sdc_pclk",\tSDC3_P_CLK,\t"msm_sdcc.3", OFF),/' $f
+grep -q SDC3_P_CLK $f

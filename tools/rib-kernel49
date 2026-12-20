@@ -66,6 +66,7 @@ bash /rib49/patch-video
 bash /rib49/patch-input
 bash /rib49/patch-modem
 bash /rib49/patch-sleep
+bash /rib49/patch-wifi
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 mk allnoconfig > /out/config.log 2>&1 || { tail -20 /out/config.log; exit 1; }

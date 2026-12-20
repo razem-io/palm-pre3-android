@@ -52,9 +52,58 @@ $g = s/mmc->max_blk_count = 65536;/mmc->max_blk_count = 1024;/ + s/mmc->max_req_
 $h = s/dma_(alloc|free)_coherent\(NULL,/dma_$1_coherent(mmc_dev(host->mmc),/g;
 s/mmc_set_drvdata\(pdev, mmc\)/platform_set_drvdata(pdev, mmc)/; s/mmc_get_drvdata\(dev\)/platform_get_drvdata(dev)/g;
 $i = s/msmsdcc_fmax = 50000000/msmsdcc_fmax = 49152000/;
-die "sdcc $a $b $c $d $e $f $g $h $i" unless "$a$b$c$d$e$f$g$h$i" eq "111111221";
+# Only a slot with such a card listens for its interrupts. The controller can
+# not hear them without its clocks, so those stay on meanwhile.
+$j = s/\tif \(msmsdcc_sdioirq == 1\) \{\n\t\tstatus = msmsdcc_readl\(host, MMCIMASK0\);\n\t\tif \(enable\)\n\t\t\tstatus \|= MCI_SDIOINTOPERMASK;\n\t\telse\n\t\t\tstatus &= ~MCI_SDIOINTOPERMASK;\n\t\thost->saved_irq0mask = status;\n/\tif (mmc->caps & MMC_CAP_SDIO_IRQ) {
+		if (!host->clks_on)
+			msmsdcc_enable_clocks(host);
+		status = msmsdcc_readl(host, MMCIMASK0);
+		if (enable) {
+			status |= MCI_SDIOINTOPERMASK;
+			host->saved_irq0mask |= MCI_SDIOINTOPERMASK;
+		} else {
+			status &= ~MCI_SDIOINTOPERMASK;
+			host->saved_irq0mask &= ~MCI_SDIOINTOPERMASK;
+		}
+/;
+$k = s/\tif \(host->clks_on\)\n(\t\tmsmsdcc_disable_clocks\(host, 0\);\n\})/\tif (host->clks_on && !host->mmc->sdio_irqs)\n$1/;
+$l = s/\tif \(msmsdcc_sdioirq\)\n\t\tmmc->caps \|= MMC_CAP_SDIO_IRQ;\n/\tif (mmc->caps & MMC_CAP_SDIO_IRQ)\n\t\tmmc->pm_caps |= MMC_PM_KEEP_POWER;\n/;
+$m = s/static unsigned int msmsdcc_sdioirq;\n//;
+# The Wi-Fi chip is still busy after data was written to it, and the controller
+# only notices the end of that behind another command. As in 3.4.
+$n = s/(static void\nmsmsdcc_dma_complete_tlet\()/static struct mmc_command settle_cmd;
+static struct mmc_request settle_mrq = { .cmd = &settle_cmd };
+static struct mmc_command settle_cmd = {
+	.opcode	= SD_IO_RW_DIRECT,
+	.flags	= MMC_RSP_PRESENT,
+	.mrq	= &settle_mrq,
+};
+
+static bool msmsdcc_settle(struct msmsdcc_host *host, struct mmc_request *mrq)
+{
+	if (mrq->cmd->opcode != SD_IO_RW_EXTENDED || mrq->cmd->error ||
+	    mrq->data->error || !(mrq->data->flags & MMC_DATA_WRITE))
+		return false;
+	host->settling = true;
+	msmsdcc_start_command(host, &settle_cmd, MCI_CPSM_PROGENA);
+	return true;
+}
+
+$1/;
+$o = s/(\t\tif \(!mrq->data->stop \|\| mrq->cmd->error\) \{\n)/\t\tif (msmsdcc_settle(host, mrq))\n\t\t\tgoto out;\n$1/;
+$p = s/(\t\t\thost->curr.data_xfered = host->curr.xfer_size;\n\n)(\t\tif \(!data->stop\)\n)/$1\t\tif (msmsdcc_settle(host, data->mrq))\n\t\t\treturn;\n$2/;
+$q = s/\t\tmsmsdcc_handle_irq_data\(host, status, base\);\n/\t\tif (!host->settling) {
+			msmsdcc_handle_irq_data(host, status, base);
+		} else if (status & (MCI_PROGDONE | MCI_CMDCRCFAIL |
+				     MCI_CMDTIMEOUT)) {
+			host->settling = false;
+			msmsdcc_request_end(host, host->curr.mrq);
+		}
+/;
+die "sdcc $a $b $c $d $e $f $g $h $i $j $k $l $m $n $o $p $q" unless "$a$b$c$d$e$f$g$h$i$j$k$l$m$n$o$p$q" eq "11111122111111111";
 ' "$tmp/msm_sdcc.c"
 sed -i 's/^#define NR_SG.*/#define NR_SG\t\t128/' "$tmp/msm_sdcc.h"
+sed -i 's/^\tbool prog_enable;/&\n\tbool settling;/' "$tmp/msm_sdcc.h"
 perl -0pi -e 's/\tunsigned int ocr_mask;.*\n/$&\tunsigned long caps;\n/ == 1 or die "sdcc data"' "$tmp/mmc-msm_sdcc.h"
 cmp -s "$tmp/msm_sdcc.c" $d/msm_sdcc.c || cp "$tmp/msm_sdcc.c" $d/
 cmp -s "$tmp/msm_sdcc.h" $d/msm_sdcc.h || cp "$tmp/msm_sdcc.h" $d/

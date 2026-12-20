@@ -660,7 +660,16 @@ Der interne Speicher behält im Schlaf seinen Strom. Linux meldete ihn danach tr
 
 Das Tastaturlicht ist der Treiber aus 3.4 (`tools/rib34/rib_keylight.c`). Beim Öffnen des Schiebers geht es an, nach der eingestellten Zeit wieder aus. Geprüft ist das mit einem künstlichen Tastendruck und dem Wert, den der Treiber dem Lichtchip geschickt hat.
 
-Es fehlen: WLAN, Ton, Kameras, Grafik und die Einstellungen für Android.
+Das WLAN benutzt den Treiber `ath6kl` aus 4.9, `tools/rib49/modem/rib_wifi.c` schaltet den Chip über `/sys/kernel/rib_wifi` ein. Vier Dinge waren anders als in 3.4:
+
+- Nach jedem Schreibzugriff ist der Chip noch beschäftigt. Der Kartentreiber schickt deshalb wie in 3.4 einen leeren Befehl hinterher und wartet auf dessen Ende.
+- Der neuere Treiber wartet vor dem Schlaf auf eine Bestätigung, die Palms Firmware nicht schickt. `patch-wifi` lässt sie weg.
+- Er schaltet 802.11n ab, wenn die Firmware eine bestimmte Fähigkeit nicht meldet. 3.4 nutzte 802.11n ohne diese Prüfung, deshalb bleibt es an.
+- Solange das WLAN an ist, laufen die Takte des Kartencontrollers durch. 3.4 schaltet sie in Pausen ab. Der Mehrverbrauch ist nicht gemessen.
+
+Geprüft am 20.12.2026: zweimal ein- und ausgeschaltet, fünf Schlafphasen, danach jeweils eine Suche mit 8 bis 13 Netzen, das stärkste mit etwa −59 dBm. Eine Verbindung und der Durchsatz sind unter 4.9 noch nicht geprüft.
+
+Es fehlen: Ton, Kameras, Grafik und die Einstellungen für Android.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.
