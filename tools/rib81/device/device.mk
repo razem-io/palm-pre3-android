@@ -7,6 +7,7 @@ TARGET_SCREEN_HEIGHT := 800
 PRODUCT_PACKAGES += \
     android.hardware.audio@2.0-impl \
     android.hardware.audio.effect@2.0-impl \
+    android.hardware.camera.provider@2.4-impl \
     android.hardware.graphics.allocator@2.0-impl \
     android.hardware.graphics.composer@2.1-impl \
     android.hardware.graphics.mapper@2.0-impl \
@@ -15,6 +16,8 @@ PRODUCT_PACKAGES += \
     android.hardware.sensors@1.0-impl \
     android.hardware.configstore@1.0-service \
     audio.primary.rib \
+    camera.rib \
+    Camera2 \
     gralloc.rib \
     hwcomposer.rib \
     lights.rib \

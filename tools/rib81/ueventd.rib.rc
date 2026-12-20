@@ -4,3 +4,4 @@
 /dev/snd/*                0660   system     audio
 /dev/uinput               0660   system     input
 /dev/i2c-4                0660   system     system
+/dev/rib-camera           0660   system     camera
