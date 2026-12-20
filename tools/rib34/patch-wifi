@@ -31,3 +31,19 @@ $a = s/(\tif \(bitrate > 0\)\n)(\t\tnla_put_u16\(msg, NL80211_RATE_INFO_BITRATE,
 die "rate" unless $a == 1;
 ' net/wireless/nl80211.c
 fi
+
+# The firmware is copied into one piece of memory. After a while there is none
+# of that size left, and the phone would have no Wi-Fi until the next restart.
+d=drivers/net/wireless/ath/ath6kl
+if ! grep -q 'rib: not in one piece' $d/init.c; then
+perl -0pi -e '
+$a = s/\t\*fw = kmemdup\(fw_entry->data, fw_entry->size, GFP_KERNEL\);\n\n\tif \(\*fw == NULL\)\n\t\tret = -ENOMEM;\n/\t\/* rib: not in one piece *\/\n\t*fw = vmalloc(fw_entry->size);\n\n\tif (*fw == NULL)\n\t\tret = -ENOMEM;\n\telse\n\t\tmemcpy(*fw, fw_entry->data, fw_entry->size);\n/;
+$b = s/(#include <linux\/moduleparam.h>\n)/$1#include <linux\/vmalloc.h>\n/;
+die "firmware $a$b" unless "$a$b" eq "11";
+' $d/init.c
+perl -0pi -e '
+$a = s/\tkfree\(ar->(fw_board|fw_otp|fw|fw_patch|fw_testscript)\);\n/\tif (is_vmalloc_addr(ar->$1))\n\t\tvfree(ar->$1);\n\telse\n\t\tkfree(ar->$1);\n/g;
+$b = s/(#include <linux\/moduleparam.h>\n)/$1#include <linux\/mm.h>\n#include <linux\/vmalloc.h>\n/;
+die "free $a$b" unless "$a$b" eq "51";
+' $d/core.c
+fi
