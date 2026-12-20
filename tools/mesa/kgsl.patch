@@ -757,6 +757,28 @@ index 944ce836217..4d336928cfd 100644
  libfreedreno_drm = static_library(
    'freedreno_drm',
    [
+diff --git a/src/gallium/drivers/freedreno/a2xx/fd2_emit.c b/src/gallium/drivers/freedreno/a2xx/fd2_emit.c
+index ac24ddfdb88..93cd0352b37 100644
+--- a/src/gallium/drivers/freedreno/a2xx/fd2_emit.c
++++ b/src/gallium/drivers/freedreno/a2xx/fd2_emit.c
+@@ -499,7 +499,16 @@ fd2_emit_restore(struct fd_context *ctx, struct fd_ringbuffer *ring)
+    OUT_RING(ring, 0x00000000); /* SQ_WRAPPING_1 */
+ 
+    OUT_PKT3(ring, CP_SET_DRAW_INIT_FLAGS, 1);
+-   OUT_RING(ring, 0x00000000);
++   if (is_a20x(ctx->screen)) {
++      /* The dummy draws in draw_impl() read visibility data from here even
++       * without hw binning.  What they read does not matter, but it has to
++       * be mapped.
++       */
++      OUT_RELOC(ring, fd_resource(fd2_context(ctx)->solid_vertexbuf)->bo, 0, 0,
++                0);
++   } else {
++      OUT_RING(ring, 0x00000000);
++   }
+ 
+    OUT_PKT3(ring, CP_WAIT_REG_EQ, 4);
+    OUT_RING(ring, 0x000005d0);
 diff --git a/src/gallium/drivers/freedreno/freedreno_screen.c b/src/gallium/drivers/freedreno/freedreno_screen.c
 index 0b84cfa115c..e755d0e4a9a 100644
 --- a/src/gallium/drivers/freedreno/freedreno_screen.c
