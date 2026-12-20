@@ -13,3 +13,10 @@ TMPFS_XATTR=y
 CPUSETS=y
 UID_CPUTIME=y
 NETFILTER_XT_TARGET_IDLETIMER=y
+# Replaced by kernel/time/alarmtimer.c, see patch-android81.
+RTC_INTF_ALARM=n
+RTC_INTF_ALARM_DEV=n
+# The app runtime expects its files at 0x70000000. With 2 GB for programs the
+# libraries lie there, with the usual 3 GB they do not.
+VMSPLIT_2G=n
+VMSPLIT_3G=y

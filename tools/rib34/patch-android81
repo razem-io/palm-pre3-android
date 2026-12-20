@@ -30,3 +30,65 @@ grep -q cap_ambient $k
 p=fs/proc/array.c
 grep -q CapAmb $p || sed -i 's/^\trender_cap_t(m, "CapBnd:\\t", &cap_bset);$/&\n\trender_cap_t(m, "CapAmb:\\t", \&cap_ambient);/; s/^\tcap_bset\t= cred->cap_bset;$/&\n\tcap_ambient\t= cred->cap_ambient;/; s/cap_effective, cap_bset;$/cap_effective, cap_bset, cap_ambient;/' $p
 test "$(grep -c cap_ambient $p)" = 3
+# Android 8 asks for 16 random bits in the addresses of mapped files and
+# restarts the phone if the kernel does not know the setting. They must move
+# the start of all mappings once, as in the Nexus 7 kernel: moving every single
+# one leaves no large free range for the memory of the apps.
+m=arch/arm/mm/mmap.c
+sed 's/vm_start_gap(vma)/vma->vm_start/; s/get_random_long()/get_random_int()/; s/^#include <asm\/cachetype.h>$/&\n\nint mmap_rnd_bits __read_mostly = 8;/' $f/mmap.c > /tmp/mmap.c
+grep -q 'mmap_rnd_bits __read_mostly' /tmp/mmap.c
+put /tmp/mmap.c $m
+h=arch/arm/include/asm/pgtable.h
+grep -q UNMAPPED_AREA_TOPDOWN $h || sed -i 's/^#define HAVE_ARCH_UNMAPPED_AREA$/&\n#define HAVE_ARCH_UNMAPPED_AREA_TOPDOWN/' $h
+grep -q UNMAPPED_AREA_TOPDOWN $h
+h=arch/arm/include/asm/processor.h
+grep -q PICK_MMAP_LAYOUT $h || perl -0pi -e 's/(.*)(#endif)/$1#define HAVE_ARCH_PICK_MMAP_LAYOUT\n\n$2/s' $h
+grep -q PICK_MMAP_LAYOUT $h
+s=kernel/sysctl.c
+if ! grep -q mmap_rnd_bits $s; then
+    perl -0pi -e 's/(static struct ctl_table vm_table\[\] = \{\n)/extern int mmap_rnd_bits;\nstatic int rnd_bits_min = 8, rnd_bits_max = 16;\n\n$1\t{\n\t\t.procname\t= "mmap_rnd_bits",\n\t\t.data\t\t= &mmap_rnd_bits,\n\t\t.maxlen\t\t= sizeof(mmap_rnd_bits),\n\t\t.mode\t\t= 0600,\n\t\t.proc_handler\t= proc_dointvec_minmax,\n\t\t.extra1\t\t= &rnd_bits_min,\n\t\t.extra2\t\t= &rnd_bits_max,\n\t},\n/' $s
+fi
+grep -q '"mmap_rnd_bits"' $s
+
+# Which app may use which network: Android 7 named the first and the last user
+# in two attributes, Android 8 in one, and with the numbers of newer kernels.
+h=include/linux/fib_rules.h
+if ! grep -q FRA_UID_RANGE $h; then
+    perl -0pi -e 's/\tFRA_UID_START,[^\n]*\n\tFRA_UID_END,\n/\tFRA_PAD,\n\tFRA_L3MDEV,\n\tFRA_UID_RANGE,\t\/* struct fib_rule_uid_range *\/\n/; s/\nenum \{\n\tFRA_UNSPEC/\nstruct fib_rule_uid_range {\n\t__u32\t\tstart;\n\t__u32\t\tend;\n};\n\nenum {\n\tFRA_UNSPEC/' $h
+fi
+test "$(grep -c 'fib_rule_uid_range\|FRA_L3MDEV' $h)" = 3
+h=include/net/fib_rules.h
+grep -q FRA_UID_RANGE $h || perl -0pi -e 's/\t\[FRA_UID_START\][^\n]*\n\t\[FRA_UID_END\][^\n]*\n/\t[FRA_UID_RANGE]\t= { .len = sizeof(struct fib_rule_uid_range) }\n/' $h
+grep -q FRA_UID_RANGE $h
+c=net/core/fib_rules.c
+if ! grep -q FRA_UID_RANGE $c; then
+    perl -0pi -e '
+$n  = s/static inline uid_t fib_nl_uid\(struct nlattr \*nla\)\n\{.*?\n\}\n/static struct fib_rule_uid_range fib_nl_range(struct nlattr *nla)\n{\n\treturn *(struct fib_rule_uid_range *)nla_data(nla);\n}\n/s;
+$n += s/static int nla_put_uid\(.*?\n\}\n/static int nla_put_range(struct sk_buff *skb, struct fib_rule *rule)\n{\n\tstruct fib_rule_uid_range r = { rule->uid_start, rule->uid_end };\n\n\treturn nla_put(skb, FRA_UID_RANGE, sizeof(r), &r);\n}\n/s;
+$n += s/\tif \(tb\[FRA_UID_START\] \|\| tb\[FRA_UID_END\]\) \{\n.*?\n\t\tgoto errout_free;\n\t\}\n/\tif (tb[FRA_UID_RANGE]) {\n\t\trule->uid_start = fib_nl_range(tb[FRA_UID_RANGE]).start;\n\t\trule->uid_end = fib_nl_range(tb[FRA_UID_RANGE]).end;\n\t\tif (!uid_valid(rule->uid_start) ||\n\t\t    !uid_valid(rule->uid_end) ||\n\t\t    !uid_lte(rule->uid_start, rule->uid_end))\n\t\t\tgoto errout_free;\n\t}\n/s;
+$n += s/\t\tif \(tb\[FRA_UID_START\] &&\n.*?continue;\n\n\t\tif \(tb\[FRA_UID_END\] &&\n.*?continue;\n/\t\tif (tb[FRA_UID_RANGE] &&\n\t\t    (!uid_eq(rule->uid_start, fib_nl_range(tb[FRA_UID_RANGE]).start) ||\n\t\t     !uid_eq(rule->uid_end, fib_nl_range(tb[FRA_UID_RANGE]).end)))\n\t\t\tcontinue;\n/s;
+$n += s/nla_total_size\(4\) \/\* FRA_UID_START \*\/\n[^\n]*FRA_UID_END \*\//nla_total_size(sizeof(struct fib_rule_uid_range));/;
+$n += s/\tif \(uid_valid\(rule->uid_start\)\)\n[^\n]*\n\n\tif \(uid_valid\(rule->uid_end\)\)\n[^\n]*\n/\tif (uid_valid(rule->uid_start) && nla_put_range(skb, rule))\n\t\tgoto nla_put_failure;\n/;
+die "fib_rules $n" unless $n == 6;
+' $c
+fi
+h=include/linux/rtnetlink.h
+grep -q RTA_ENCAP_TYPE $h || sed -i 's/^\tRTA_UID,$/\tRTA_VIA,\n\tRTA_NEWDST,\n\tRTA_PREF,\n\tRTA_ENCAP_TYPE,\n\tRTA_ENCAP,\n\tRTA_EXPIRES,\n\tRTA_PAD,\n&/' $h
+grep -q RTA_ENCAP_TYPE $h
+# Alarms that wake the phone come from timerfd in Android 8, not /dev/alarm.
+put $f/timerfd.c fs/timerfd.c
+put $f/alarmtimer.c kernel/time/alarmtimer.c
+put $f/alarmtimer.h include/linux/alarmtimer.h
+# It has the same function names as the old layer, so only one can be built.
+sed -i 's/ #alarmtimer\.o$/ alarmtimer.o/' kernel/time/Makefile
+grep -q '^obj-y.* alarmtimer\.o$' kernel/time/Makefile
+# Only the old layer has to be told when the clock jumps. The new one takes the
+# time spent asleep from the clock chip, see rtc_resume.
+h=include/linux/android_alarm.h
+grep -q 'static inline void alarm_update_timedelta' $h || perl -0pi -e 's/(void alarm_update_timedelta\(struct timespec tv, struct timespec ts\);)/#ifdef CONFIG_RTC_INTF_ALARM\n$1\n#else\nstatic inline void alarm_update_timedelta(struct timespec tv, struct timespec ts) { }\n#endif/' $h
+grep -q 'static inline void alarm_update_timedelta' $h
+# wificond ignores a Wi-Fi interface whose address the kernel does not tell.
+w=net/wireless/nl80211.c
+awk '/^static int nl80211_send_iface/,/^}/' $w | grep -q NL80211_ATTR_MAC ||
+    sed -i '/^static int nl80211_send_iface/,/^}/s/^\tNLA_PUT_U32(msg, NL80211_ATTR_IFTYPE, dev->ieee80211_ptr->iftype);$/&\n\tNLA_PUT(msg, NL80211_ATTR_MAC, ETH_ALEN, dev->dev_addr);/' $w
+awk '/^static int nl80211_send_iface/,/^}/' $w | grep -q NL80211_ATTR_MAC

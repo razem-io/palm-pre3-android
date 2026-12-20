@@ -26,7 +26,7 @@ palm arch/arm/mach-msm/scorpion_arch_init.S
 if [[ $base = kernel34n ]]; then
     mkdir -p "$out/flo"
     flo=$(awk '$1=="kernelflo"{print $3}' pre3-kernel34.lock)
-    for f in drivers/staging/android/{binder.c,binder.h,binder_trace.h} security/commoncap.c include/linux/{cred,prctl}.h; do
+    for f in drivers/staging/android/{binder.c,binder.h,binder_trace.h} security/commoncap.c include/linux/{cred,prctl}.h arch/arm/mm/mmap.c fs/timerfd.c kernel/time/alarmtimer.c include/linux/alarmtimer.h; do
         git -C sources/kernelflo show "$flo:$f" > "$out/flo/$(basename "$f")"
     done
     git -C sources/kernelflo show "$flo:drivers/staging/android/uapi/binder.h" > "$out/flo/uapi-binder.h"
@@ -100,7 +100,7 @@ K="-fno-builtin-memset -mno-unaligned-access -std=gnu89 -fno-delete-null-pointer
 # The parts of other kernels must fit the functions they call. Wrong calls are
 # only warnings, which are off below because old drivers give thousands.
 if [ -d /out/flo ]; then
-    mk KCFLAGS="${K% -w} -Werror=incompatible-pointer-types -Werror=implicit-function-declaration -Werror=int-conversion" drivers/staging/android/{binder,logger}.o security/commoncap.o > /out/fit.log 2>&1 || { grep error: /out/fit.log; exit 1; }
+    mk KCFLAGS="${K% -w} -Werror=incompatible-pointer-types -Werror=implicit-function-declaration -Werror=int-conversion" drivers/staging/android/{binder,logger}.o security/commoncap.o arch/arm/mm/mmap.o net/core/fib_rules.o fs/timerfd.o kernel/time/alarmtimer.o > /out/fit.log 2>&1 || { grep error: /out/fit.log; exit 1; }
 fi
 mk -k KCFLAGS="$K" zImage > /out/build.log 2>&1 || { grep -nE "error|undefined|multiple" /out/build.log | head -40; exit 1; }
 cp arch/arm/boot/zImage /out/zImage
@@ -110,7 +110,7 @@ cp System.map /out/
 echo "file /rib-internal /rib34/layout.h 0400 0 0" >> /ram.list
 mk KCFLAGS="$K" zImage > /out/build-internal.log 2>&1 || { tail -20 /out/build-internal.log; exit 1; }
 cp arch/arm/boot/zImage /out/zImage-internal
-arm-linux-gnueabi-objdump -h vmlinux | grep -E "head[.]text +[0-9a-f]+ +80008000 "
+arm-linux-gnueabi-objdump -h vmlinux | grep -E "head[.]text +[0-9a-f]+ +[8c]0008000 "
 grep -q "rib: refused" <(strings vmlinux)
 cp /init /out/
 cp drivers/mmc/host/msm_sdcc.c /out/msm_sdcc-locked.c
