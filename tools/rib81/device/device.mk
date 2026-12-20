@@ -12,11 +12,15 @@ PRODUCT_PACKAGES += \
     android.hardware.graphics.mapper@2.0-impl \
     android.hardware.keymaster@3.0-impl \
     android.hardware.light@2.0-impl \
+    android.hardware.sensors@1.0-impl \
     android.hardware.configstore@1.0-service \
     audio.primary.rib \
     gralloc.rib \
     hwcomposer.rib \
     lights.rib \
+    sensors.rib \
+    rib-sensors \
+    rib-mic \
     libgenlock \
     LatinIME \
     wpa_supplicant \
@@ -27,6 +31,10 @@ PRODUCT_COPY_FILES += \
     device/palm/rib/audio_policy.conf:system/etc/audio_policy.conf \
     device/palm/rib/handheld.xml:system/etc/permissions/handheld.xml \
     frameworks/native/data/etc/android.hardware.wifi.xml:system/etc/permissions/android.hardware.wifi.xml \
+    frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:system/etc/permissions/android.hardware.sensor.accelerometer.xml \
+    frameworks/native/data/etc/android.hardware.sensor.compass.xml:system/etc/permissions/android.hardware.sensor.compass.xml \
+    frameworks/native/data/etc/android.hardware.sensor.light.xml:system/etc/permissions/android.hardware.sensor.light.xml \
+    frameworks/native/data/etc/android.hardware.sensor.proximity.xml:system/etc/permissions/android.hardware.sensor.proximity.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.distinct.xml:system/etc/permissions/android.hardware.touchscreen.multitouch.distinct.xml
 
 PRODUCT_PROPERTY_OVERRIDES += \
