@@ -45,3 +45,8 @@ grep -q I2C_QUP_7X30 drivers/i2c/busses/Makefile || echo 'obj-$(CONFIG_I2C_QUP_7
 f=arch/arm/mach-msm/devices-msm7x30.c
 sed -i 's/^\tCLK_PCOM("camif_pad_pclk",.*/\tCLK_PCOM("iface_clk",\tCAMIF_PAD_P_CLK,\t"qup_i2c.4", OFF),\n\tCLK_PCOM("core_clk",\tQUP_I2C_CLK,\t"qup_i2c.4", OFF),/' $f
 grep -q QUP_I2C_CLK $f
+# Keyboard light from the 3.4 port.
+m=arch/arm/mach-msm
+sed 's/ __devinit\b//' /rib34/rib_keylight.c > "$tmp/rib_keylight.c"
+cmp -s "$tmp/rib_keylight.c" $m/rib_keylight.c || cp "$tmp/rib_keylight.c" $m/
+cmp -s /rib34/rib_keylight.h $m/rib_keylight.h || cp /rib34/rib_keylight.h $m/

@@ -6,3 +6,4 @@ obj-y += dma.o
 obj-$(CONFIG_MMC_MSM) += rib_mmc.o
 obj-y += rib_io.o
 obj-$(CONFIG_CPU_FREQ) += rib_cpu.o
+obj-$(CONFIG_LEDS_CLASS) += rib_keylight.o

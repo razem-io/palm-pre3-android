@@ -5,6 +5,7 @@
  * it under the terms of the GNU General Public License version 2 and
  * only version 2 as published by the Free Software Foundation.
  */
+#include <linux/i2c.h>
 #include <linux/init.h>
 #include <linux/input.h>
 #include <linux/types.h>
@@ -87,6 +88,10 @@ static struct platform_device rib_i2c_device = {
 	.dev		= { .platform_data = &rib_i2c },
 };
 
+static struct i2c_board_info rib_keylight[] __initdata = {
+	{ I2C_BOARD_INFO("rib-keylight", 0x33) },
+};
+
 static struct platform_device *rib_io_devices[] __initdata = {
 	&rib_gpio_keys_device,
 	&rib_i2c_device,
@@ -95,6 +100,7 @@ static struct platform_device *rib_io_devices[] __initdata = {
 static int __init rib_io_init(void)
 {
 	rib_pins(rib_key_pins, ARRAY_SIZE(rib_key_pins));
+	i2c_register_board_info(4, rib_keylight, ARRAY_SIZE(rib_keylight));
 	return platform_add_devices(rib_io_devices, ARRAY_SIZE(rib_io_devices));
 }
 subsys_initcall(rib_io_init);

@@ -658,6 +658,8 @@ Geprüft sind Schlafzeiten von 3 bis 40 Sekunden. Arbeitsspeicher und Uhr stimme
 
 Der interne Speicher behält im Schlaf seinen Strom. Linux meldete ihn danach trotzdem wie einen neuen an, das dauerte eine halbe Sekunde. `patch-mmc` weckt ihn stattdessen in etwa 50 Millisekunden. Antwortet er nicht, folgt die volle Anmeldung; dieser Rückfallweg ist nicht geprüft.
 
+Das Tastaturlicht ist der Treiber aus 3.4 (`tools/rib34/rib_keylight.c`). Beim Öffnen des Schiebers geht es an, nach der eingestellten Zeit wieder aus. Geprüft ist das mit einem künstlichen Tastendruck und dem Wert, den der Treiber dem Lichtchip geschickt hat.
+
 Es fehlen: WLAN, Ton, Kameras, Grafik und die Einstellungen für Android.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
