@@ -11,3 +11,23 @@ die "ath6kl" unless "$a$b" eq "11";
 ' $f
 fi
 grep -q 'app_start_override_addr\s*= 0x945d00' $f
+
+# Android 8.1 drops the whole answer about the connection, with the signal
+# strength, when the failed packets or the long form of the speed are missing.
+f=drivers/net/wireless/ath/ath6kl/cfg80211.c
+if ! grep -q 'rib:' $f; then
+perl -0pi -e '
+$a = s/(\tsinfo->signal = vif->target_stats.cs_rssi;\n)/\t\/* rib: Android asks for these even when they are zero *\/\n\tsinfo->tx_packets = vif->target_stats.tx_pkt;\n\tsinfo->tx_failed = vif->target_stats.tx_err;\n\tsinfo->filled |= STATION_INFO_TX_PACKETS | STATION_INFO_TX_FAILED;\n\n$1/;
+die "station" unless $a == 1;
+' $f
+fi
+if grep -q NL80211_RATE_INFO_VHT_MCS include/linux/nl80211.h && ! grep -q NL80211_RATE_INFO_BITRATE32 include/linux/nl80211.h; then
+perl -0pi -e '
+$a = s/(\tNL80211_RATE_INFO_SHORT_GI,\n)/$1\tNL80211_RATE_INFO_BITRATE32,\n/;
+die "rate number" unless $a == 1;
+' include/linux/nl80211.h
+perl -0pi -e '
+$a = s/(\tif \(bitrate > 0\)\n)(\t\tnla_put_u16\(msg, NL80211_RATE_INFO_BITRATE, bitrate\);\n)/\tif (bitrate > 0) {\n$2\t\tnla_put_u32(msg, NL80211_RATE_INFO_BITRATE32, bitrate);\n\t}\n/;
+die "rate" unless $a == 1;
+' net/wireless/nl80211.c
+fi
