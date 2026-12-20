@@ -29,7 +29,9 @@ since then come in a small second package. Results are in out/pre3/k81.
 
 --internal FILE starts the installed Android 4.4 once with the kernel from this
 computer, SHA256 is that of Pre3-34-internal.uImage. --attach FILE talks to the
-installed Android while it runs. Both leave the phone running at the end."""
+installed Android while it runs. Both leave the phone running at the end.
+"send FILE TARGET" copies a file to the phone there,
+"fetch FILE TARGET" one from the phone."""
 import hashlib, lzma, os, queue, select, struct, subprocess as sp, sys, threading, time, tty, zlib
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
@@ -232,6 +234,23 @@ def session(fd,steps):
                 end={'install':b'RIB34_INSTALL','compare':b'RIB34_DONE'}.get(word,b'RIB34_BOOT')
                 answer=ok and until(lambda n,d:n=='line' and d.startswith(end),240)
                 ok=bool(answer) and (word=='compare' or b' ok=1' in answer)
+            elif word=='send':
+                # While a command runs, nobody else on the phone reads the line.
+                source,target=rest.split();body=Path(source).read_bytes();ok=True
+                for at in range(0,len(body),4<<20):
+                    part=body[at:at+(4<<20)]
+                    put(f"run head -c {len(part)} </dev/ttyGS0 >{target}.part; sha256sum <{target}.part; cat {target}.part {'>>' if at else '>'}{target}; rm {target}.part\n".encode())
+                    time.sleep(1);put(part)
+                    data=until(lambda n,d:n=='output',45)
+                    ok=ok and data is not None and hashlib.sha256(part).hexdigest().encode() in data
+                    if not ok: break
+                print('sent' if ok else 'NOT SENT',target,len(body),'bytes',round(time.monotonic()-begin,1),flush=True)
+            elif word=='fetch':
+                source,target=rest.split()
+                put(f'run cat {source}\n'.encode())
+                data=until(lambda n,d:n=='output',45);ok=bool(data)
+                if ok: Path(target).write_bytes(data)
+                print('fetched' if ok else 'NOT FETCHED',source,len(data or b''),'bytes',flush=True)
             elif word=='run':
                 put(step.encode()+b'\n')
                 data=until(lambda n,d:n=='output',45)
