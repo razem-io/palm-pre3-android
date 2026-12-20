@@ -544,7 +544,7 @@ Fehlende Treiber liegen im Palm-Kernel 2.6.32 als Quelltext vor.
 
 ### Android 8.1
 
-Seit der Nacht zum 20.12.2026 ist LineageOS 15.1 mit Linux 3.4.113 fest installiert und startet ohne Rechner. Es liegt im Datenbereich im Ordner `android81`, der Kernel als `uImage-rib81` in `/boot`. Dafür musste dort der Kernel von 4.4 weichen. System und Daten von 4.4 sind noch da. Nach drei unvollständigen Starts schaltet das Telefon von selbst auf Android 4.1.2 zurück.
+Seit der Nacht zum 20.12.2026 ist LineageOS 15.1 mit Linux 3.4.113 fest installiert und startet ohne Rechner. Es liegt im Datenbereich im Ordner `android81`, der Kernel als `uImage-rib81` in `/boot`. Dafür musste dort der Kernel von 4.4 weichen. Die Daten von 4.4 sind seit dem 20.12.2026 gelöscht. Sein Systembereich bleibt unverändert stehen, weil dort auch der Zähler der Startversuche liegt, den 8.1 braucht. Nach drei unvollständigen Starts schaltet das Telefon von selbst auf Android 4.1.2 zurück.
 
 1. `tools/rib81/sync` lädt die Quellen in das Docker-Volume `rib-a81`.
 2. `tools/rib81/build systemimage` überträgt Gerätebeschreibung und Änderungen (`prepare`) und baut.

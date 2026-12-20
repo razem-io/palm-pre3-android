@@ -1,6 +1,5 @@
 /* Android 8.1 is too large for the memory of the phone. Its package lies as a
- * file in the shared file system for user data, in the folder android81, next
- * to android44 (internal.h). Tests take the kernel from the host. "boot81"
+ * file in the shared file system for user data, in the folder android81. Tests take the kernel from the host. "boot81"
  * installs it, and internal_start81 starts the same files without a host. */
 #define STORE81 "/store/android81"
 /* The package holds the file system of Android as one large file. */
@@ -69,10 +68,10 @@ static int assemble81(void){
     if(chmod("/init",0750))return 8;
     if(mount(STORE81"/data","/data",NULL,MS_BIND,NULL)||mount(STORE81"/cache","/cache",NULL,MS_BIND,NULL))return 9;
     unlink("/data/pre3-ready");unlink("/data/rib-log");unlink("/data/rib-mute");
-    if(access("/data/rib-clock",F_OK))copy("/store/android44/data/rib-clock","/data/rib-clock");
+    if(access("/data/rib-clock",F_OK))copy("/store/rib-clock","/data/rib-clock");
     clock_restore();
-    /* The first start takes the saved networks from Android 4.4. */
-    if(access("/data/misc/wifi/WifiConfigStore.xml",F_OK))copy("/store/android44/data/misc/wifi/wpa_supplicant.conf","/wifi.conf");
+    /* The first start takes the saved networks from Android 4.1.2. */
+    if(access("/data/misc/wifi/WifiConfigStore.xml",F_OK))copy("/store/misc/wifi/wpa_supplicant.conf","/wifi.conf");
     chmod("/wifi.conf",0600);
     /* Otherwise Android waits for it in vain when it shuts down. */
     umount2("/store",MNT_DETACH);
