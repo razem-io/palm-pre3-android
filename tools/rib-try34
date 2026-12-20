@@ -29,7 +29,7 @@ since then come in a small second package. Results are in out/pre3/k81.
 --internal FILE starts the installed Android 4.4 once with the kernel from this
 computer, SHA256 is that of Pre3-34-internal.uImage. --attach FILE talks to the
 installed Android while it runs. Both leave the phone running at the end."""
-import hashlib, os, queue, select, struct, subprocess as sp, sys, threading, time, tty, zlib
+import hashlib, lzma, os, queue, select, struct, subprocess as sp, sys, threading, time, tty, zlib
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
 nv='sources/sdk/novacom/build-novacom/novacom'
@@ -54,7 +54,10 @@ if (magic,load,entry,size)!=(0x27051956,0x208000,0x208000,len(img)-64) \
 cfg=(out/'config').read_text().splitlines()
 for item in ('# CONFIG_MTD is not set','CONFIG_MACH_RIB=y'):
     if item not in cfg: sys.exit('Refusing: '+item+' expected')
-kernel=zlib.decompress(img[img.index(b'\x1f\x8b\x08'):],31)
+# The unpacker in front of an xz kernel contains the same mark, so the last counts.
+xz=img.rfind(b'\xfd7zXZ\0')
+kernel=lzma.LZMADecompressor().decompress(img[xz:]) if 'CONFIG_KERNEL_XZ=y' in cfg \
+    else zlib.decompress(img[img.index(b'\x1f\x8b\x08'):],31)
 if '# CONFIG_MMC is not set' not in cfg and (b'rib: refused storage command' not in kernel
    or '!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg,' not in (out/'msm_sdcc-locked.c').read_text()):
     sys.exit('Refusing: storage lock missing')
