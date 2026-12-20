@@ -631,6 +631,12 @@ Auf dem Telefon geprüft am 20.12.2026: Start, 452 MB Speicher (350 MB beschrieb
 
 Der interne Speicher läuft über den Treiber aus 3.16 (`patch-mmc`) mit 8 Leitungen und 49 MHz: 31 MB/s lesend, 10 MB/s schreibend, Prüfsummen gleich wie unter 3.4. Die Schreibsperre `tools/rib34/mmc-lock.h` gilt auch hier. Geprüft: Ohne Freigabe und außerhalb der Android-Bereiche wird jeder Schreibbefehl abgelehnt.
 
+CPU-Takt und Spannung regelt `rib_cpu.c` mit Palms Stufen von 122,88 bis 1401,6 MHz. Auf jeder Stufe nachgemessen, 2880 Wechsel zwischen allen Stufen ohne Fehler, Speicher danach fehlerfrei. Linux 3.4 hat für 184 MHz einen falschen Teiler und läuft dort nur mit 147 MHz.
+
+Die Pins (`gpio-msm-v1` aus 3.16) melden Schieber und Klingelschalter, die Tasten sind angemeldet, aber noch nicht gedrückt worden. Am zweiten I2C-Bus (Treiber aus 3.4, `patch-io`) antworten alle sieben Chips.
+
+Es fehlen: Bildschirm, Touch, Tastatur und Stromchip, Modem-Verbindung und Schlaf, WLAN, Ton, Laden, Kameras, Grafik und die Einstellungen für Android.
+
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.
 - `CONFIG_AUTO_ZRELADDR` muss aus sein. Sonst entpackt sich der Kernel nach 0x8000 statt 0x208000 und hängt sofort.

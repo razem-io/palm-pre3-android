@@ -51,6 +51,16 @@ static void rib_power_off(void)
 		cpu_relax();
 }
 
+void rib_pins(const unsigned int *pins, int count)
+{
+	for (; count--; pins++) {
+		unsigned int pin = *pins, enable = 0;
+
+		if (msm_proc_comm(PCOM_RPC_GPIO_TLMM_CONFIG_EX, &pin, &enable))
+			pr_err("rib: pin setting %x failed\n", *pins);
+	}
+}
+
 static struct platform_device rib_regulators = {
 	.name	= PROCCOMM_REGULATOR_DEV_NAME,
 	.id	= -1,
@@ -59,6 +69,7 @@ static struct platform_device rib_regulators = {
 
 static struct platform_device *rib_devices[] __initdata = {
 	&msm_clock_7x30,
+	&msm_device_gpio_7x30,
 	&rib_regulators,
 };
 

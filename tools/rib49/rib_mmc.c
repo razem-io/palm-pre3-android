@@ -12,7 +12,6 @@
 #include <linux/platform_device.h>
 #include <mach/dma.h>
 #include <mach/irqs.h>
-#include "proc_comm.h"
 #include "rib.h"
 
 #define MMC_PIN(n, pull, ma) RIB_PIN(n, 1, OUTPUT, pull, ma)
@@ -51,16 +50,6 @@ static struct platform_device rib_mmc_device = {
 		.coherent_dma_mask	= DMA_BIT_MASK(32),
 	},
 };
-
-void rib_pins(const unsigned int *pins, int count)
-{
-	for (; count--; pins++) {
-		unsigned int pin = *pins, enable = 0;
-
-		if (msm_proc_comm(PCOM_RPC_GPIO_TLMM_CONFIG_EX, &pin, &enable))
-			pr_err("rib: pin setting %x failed\n", *pins);
-	}
-}
 
 static int __init rib_mmc_init(void)
 {

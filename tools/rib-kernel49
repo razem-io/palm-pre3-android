@@ -27,12 +27,15 @@ mkdir -p "$out/from316"
 for f in drivers/mmc/host/msm_sdcc.c drivers/mmc/host/msm_sdcc.h include/linux/platform_data/mmc-msm_sdcc.h; do
     git -C sources/kernel316 show "$(lock kernel316):$f" > "$out/from316/${f##*/}"
 done
+git -C sources/kernel316 show "$(lock kernel316):drivers/gpio/gpio-msm-v1.c" > "$out/from316/gpio-msm-v1.c"
+git -C sources/kernel34n show "$(lock kernel34n):drivers/i2c/busses/i2c-qup.c" > "$out/from34/i2c-qup.c"
 docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib49:/rib49:ro" -v "$PWD/tools/rib34:/rib34:ro" -v "$out:/out" webos-android:pre3 bash -ec '
 cd /src
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
 mk() { make -j8 HOSTCFLAGS="-O2 -fcommon -w" "$@"; }
 bash /rib49/patch-mach
 bash /rib49/patch-mmc
+bash /rib49/patch-io
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 mk allnoconfig > /out/config.log 2>&1 || { tail -20 /out/config.log; exit 1; }

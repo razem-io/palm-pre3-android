@@ -1,0 +1,47 @@
+#!/bin/bash
+# Inside the 4.9 tree: the pins from Linux 3.16 and the second I2C bus from
+# Linux 3.4. The I2C driver of 4.9 expects one interrupt, this chip has three.
+set -euo pipefail
+tmp=$(mktemp -d)
+sed -e 's/__irq_set_handler_locked(d->irq, /irq_set_handler_locked(d, /' \
+    -e 's/set_irq_flags(i, IRQF_VALID)/irq_clear_status_flags(i, IRQ_NOREQUEST | IRQ_NOPROBE)/' \
+    -e 's/msm_gpio_irq_handler(unsigned int irq, struct irq_desc \*desc)/msm_gpio_irq_handler(struct irq_desc *desc)/' \
+    /out/from316/gpio-msm-v1.c > "$tmp/gpio-msm-v1.c"
+f=drivers/gpio/gpio-msm-v1.c
+cmp -s "$tmp/gpio-msm-v1.c" $f || cp "$tmp/gpio-msm-v1.c" $f
+grep -q GPIO_MSM_V1 drivers/gpio/Kconfig || perl -0pi -e 's/\nconfig GPIO_MVEBU\n/\nconfig GPIO_MSM_V1\n\tbool "Pins of the MSM7x30"\n\tdepends on ARCH_MSM7X30\n$&/ == 1 or die "gpio Kconfig"' drivers/gpio/Kconfig
+grep -q GPIO_MSM_V1 drivers/gpio/Makefile || echo 'obj-$(CONFIG_GPIO_MSM_V1)	+= gpio-msm-v1.o' >> drivers/gpio/Makefile
+
+cp /out/from34/i2c-qup.c "$tmp/"
+perl -0pi -e '
+$a = s/#include <mach\/board.h>\n#include <mach\/gpiomux.h>\n/#include <linux\/platform_data\/i2c-msm.h>\n/;
+$b = s/#include <linux\/of_i2c.h>\n//;
+$c = s/static struct gpiomux_setting recovery_config = \{.*?\n\};\n//s;
+# Getting a stuck bus free again needs pin numbers this board never gave.
+$d = s/\nstatic void qup_i2c_recover_bus_busy\(struct qup_i2c_dev \*dev\)\n\{.*?\n\}\n/\nstatic void qup_i2c_recover_bus_busy(struct qup_i2c_dev *dev)\n{\n}\n/s;
+$e = s/\t\t\tof_i2c_register_devices\(&dev->adapter\);\n//;
+s/__devinit\b|__devexit\b//g;
+s/__devexit_p\((\w+)\)/$1/g;
+die "i2c $a $b $c $d $e" unless "$a$b$c$d$e" eq "11111";
+' "$tmp/i2c-qup.c"
+f=drivers/i2c/busses/i2c-qup-7x30.c
+cmp -s "$tmp/i2c-qup.c" $f || cp "$tmp/i2c-qup.c" $f
+cat > "$tmp/i2c-msm.h" <<'C'
+#ifndef __I2C_MSM_H
+#define __I2C_MSM_H
+struct msm_i2c_platform_data {
+	int clk_freq;
+	int src_clk_rate;
+	int use_gsbi_shared_mode;
+	int keep_ahb_clk_on;
+	void (*msm_i2c_config_gpio)(int iface, int config_type);
+};
+#endif
+C
+f=include/linux/platform_data/i2c-msm.h
+cmp -s "$tmp/i2c-msm.h" $f || cp "$tmp/i2c-msm.h" $f
+grep -q I2C_QUP_7X30 drivers/i2c/busses/Kconfig || perl -0pi -e 's/\nconfig I2C_QUP\n/\nconfig I2C_QUP_7X30\n\tbool "Second I2C bus of the MSM7x30"\n\tdepends on ARCH_MSM7X30\n$&/ == 1 or die "i2c Kconfig"' drivers/i2c/busses/Kconfig
+grep -q I2C_QUP_7X30 drivers/i2c/busses/Makefile || echo 'obj-$(CONFIG_I2C_QUP_7X30)	+= i2c-qup-7x30.o' >> drivers/i2c/busses/Makefile
+f=arch/arm/mach-msm/devices-msm7x30.c
+sed -i 's/^\tCLK_PCOM("camif_pad_pclk",.*/\tCLK_PCOM("iface_clk",\tCAMIF_PAD_P_CLK,\t"qup_i2c.4", OFF),\n\tCLK_PCOM("core_clk",\tQUP_I2C_CLK,\t"qup_i2c.4", OFF),/' $f
+grep -q QUP_I2C_CLK $f
