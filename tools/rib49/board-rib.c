@@ -1,0 +1,112 @@
+/*
+ * Palm/HP Pre 3 ("rib") on Linux 4.9.
+ *
+ * Based on board-msm7x30.c of Linux 3.16, the last one with this chip, and on
+ * the board file for Linux 3.4 (tools/rib34).
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+#include <linux/init.h>
+#include <linux/io.h>
+#include <linux/kernel.h>
+#include <linux/platform_device.h>
+#include <linux/pm.h>
+#include <linux/reboot.h>
+#include <asm/mach-types.h>
+#include <asm/mach/arch.h>
+#include <asm/mach/map.h>
+#include <asm/setup.h>
+#include <asm/tlbflush.h>
+#include <mach/msm_iomap.h>
+#include "common.h"
+#include "devices.h"
+#include "gpiomux.h"
+#include "proc_comm.h"
+#include "rib.h"
+
+struct msm_gpiomux_config msm_gpiomux_configs[GPIOMUX_NGPIOS];
+
+/* Reasons as in restart_7k.c of Linux 3.4, Palm's boot loader reads them. */
+void rib_restart(unsigned int reason)
+{
+	local_irq_disable();
+	msm_proc_comm(PCOM_RESET_CHIP, &reason, NULL);
+	for (;;)
+		cpu_relax();
+}
+
+static void rib_board_restart(enum reboot_mode mode, const char *cmd)
+{
+	rib_restart(0x77665501);
+}
+
+static void rib_power_off(void)
+{
+	local_irq_disable();
+	msm_proc_comm(PCOM_POWER_DOWN, NULL, NULL);
+	for (;;)
+		cpu_relax();
+}
+
+static struct platform_device *rib_devices[] __initdata = {
+	&msm_clock_7x30,
+};
+
+static void __init rib_init(void)
+{
+	pm_power_off = rib_power_off;
+	platform_add_devices(rib_devices, ARRAY_SIZE(rib_devices));
+}
+
+static struct map_desc rib_klog_map[] __initdata = { {
+	.virtual	= (unsigned long)RIB_KLOG_BASE,
+	.pfn		= __phys_to_pfn(RIB_KLOG_PHYS),
+	.length		= RIB_KLOG_SIZE,
+	.type		= MT_DEVICE,
+} };
+
+static void __init rib_map_io(void)
+{
+	msm_map_msm7x30_io();
+	iotable_init(rib_klog_map, ARRAY_SIZE(rib_klog_map));
+	local_flush_tlb_all();
+	rib_klog_early(boot_command_line);
+	rib_watchdog_early();
+}
+
+static void __init rib_init_irq(void)
+{
+	msm_init_irq();
+	rib_watchdog_early();
+}
+
+/* Trust the boot loader's memory list, but keep the kernel out of the area
+ * below its own start and out of the memory shared with the modem. */
+static void __init rib_fixup(struct tag *t, char **cmdline)
+{
+	for (; t->hdr.size; t = tag_next(t)) {
+		u32 end;
+
+		if (t->hdr.tag != ATAG_MEM)
+			continue;
+		end = t->u.mem.start + t->u.mem.size;
+		if (t->u.mem.start < PHYS_OFFSET && end > PHYS_OFFSET)
+			t->u.mem.start = PHYS_OFFSET;
+		if (t->u.mem.start < MSM_SHARED_RAM_PHYS &&
+		    end > MSM_SHARED_RAM_PHYS)
+			end = MSM_SHARED_RAM_PHYS;
+		t->u.mem.size = end - t->u.mem.start;
+	}
+}
+
+MACHINE_START(RIB, "Rib")
+	.atag_offset	= 0x100,
+	.fixup		= rib_fixup,
+	.map_io		= rib_map_io,
+	.init_irq	= rib_init_irq,
+	.init_time	= msm7x30_timer_init,
+	.init_machine	= rib_init,
+	.restart	= rib_board_restart,
+MACHINE_END

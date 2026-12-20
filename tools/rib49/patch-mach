@@ -1,0 +1,58 @@
+#!/bin/bash
+# Inside the 4.9 tree: the support for the chip that Linux dropped after 3.16,
+# adapted to 4.9, and the board files of the Pre 3.
+set -euo pipefail
+m=arch/arm/mach-msm
+mkdir -p $m
+for f in Kconfig Makefile Makefile.boot rib.h board-rib.c rib_klog.c rib_watchdog.c rib_fiq.S; do
+    cmp -s /rib49/$f $m/$f || cp /rib49/$f $m/
+done
+grep -q mach-msm arch/arm/Kconfig || perl -0pi -e '
+$a = s/\nconfig ARCH_RPC\n/
+config ARCH_MSM
+	bool "Qualcomm MSM7x30 (Palm Pre 3)"
+	select ARCH_HAS_HOLES_MEMORYMODEL
+	select ARCH_REQUIRE_GPIOLIB
+	select ARCH_SPARSEMEM_ENABLE
+	select CLKDEV_LOOKUP
+	select COMMON_CLK
+	select GENERIC_CLOCKEVENTS
+
+config ARCH_RPC
+/;
+$b = s/\nsource "arch\/arm\/mach-mvebu\/Kconfig"\n/\nsource "arch\/arm\/mach-msm\/Kconfig"\n$&/;
+$c = s/(config PHYS_OFFSET\n.*?\n)(\tdefault 0x00000000 if)/$1	default 0x00200000 if ARCH_MSM\n$2/s;
+die "Kconfig $a $b $c" unless $a == 1 && $b == 1 && $c == 1;
+' arch/arm/Kconfig
+grep -q ARCH_MSM\) arch/arm/Makefile || sed -i 's/^machine-$(CONFIG_ARCH_MVEBU).*/&\nmachine-$(CONFIG_ARCH_MSM)\t\t+= msm/' arch/arm/Makefile
+grep -q ARCH_MSM\) arch/arm/Makefile
+grep -qE "^rib[[:space:]]" arch/arm/tools/mach-types || printf "rib\t\t\tMACH_RIB\t\tRIB\t\t\t3076\n" >> arch/arm/tools/mach-types
+# Palm puts the memory shared with the modem at the end of the first bank.
+sed -i 's/\(define MSM_SHARED_RAM_PHYS *\)0x00100000/\10x0FF00000/' $m/include/mach/msm_iomap-7x30.h
+grep -q 0x0FF00000 $m/include/mach/msm_iomap-7x30.h
+sed -i -e 's/__irq_set_handler_locked(d->irq, /irq_set_handler_locked(d, /' \
+    -e 's/set_irq_flags(n, IRQF_VALID)/irq_clear_status_flags(n, IRQ_NOREQUEST | IRQ_NOPROBE)/' $m/irq-vic.c
+sed -i 's/init.flags = CLK_IS_ROOT;/init.flags = 0;/' $m/clock-pcom.c
+# The timer lost the way to start it without a device tree.
+f=drivers/clocksource/qcom-timer.c
+grep -q msm7x30_timer_init $f || cat >> $f <<'C'
+
+#ifdef CONFIG_ARCH_MSM7X30
+void __init msm7x30_timer_init(void)
+{
+	void __iomem *base = ioremap(0xc0100000, SZ_256);
+
+	if (!base)
+		panic("no timer");
+	event_base = base + 0x4;
+	source_base = base + 0x24;
+	sts_base = base + 0x88;
+	msm_timer_init(24576000 / 4, 32, 1, false);
+}
+#endif
+C
+# All memory lies below 4 GB; 36 bits would not fit into the page flags.
+f=arch/arm/include/asm/sparsemem.h
+sed -i 's/^#define MAX_PHYSMEM_BITS\t36/#define MAX_PHYSMEM_BITS\t32/' $f
+grep -qE 'MAX_PHYSMEM_BITS[[:space:]]+32' $f
+sed -i '/mmc-msm_sdcc.h/d' $m/devices-msm7x30.c

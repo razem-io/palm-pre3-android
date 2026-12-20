@@ -1,0 +1,30 @@
+if ARCH_MSM
+
+# The only phone this port is for; other MSM7x30 phones would need their own
+# board file and the choice of the chip back.
+config ARCH_MSM7X30
+	def_bool y
+	select ARCH_MSM_SCORPION
+	select CPU_V7
+	select MSM_GPIOMUX
+	select MSM_PROC_COMM
+	select CLKSRC_QCOM
+	select MSM_VIC
+	select FIQ
+
+config MACH_RIB
+	def_bool y
+
+config ARCH_MSM_SCORPION
+	bool
+
+config MSM_VIC
+	bool
+
+config MSM_PROC_COMM
+	bool
+
+config MSM_GPIOMUX
+	bool
+
+endif

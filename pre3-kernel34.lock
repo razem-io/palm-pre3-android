@@ -1,3 +1,5 @@
 kernel34 https://github.com/LegacyXperia/msm7x30-3.4.x-nAa.git 0d8505b551f19d27446cb2554c43aff75b00e75f
 kernel34n https://github.com/acroreiser/NougatXperiaKernel.git 0623923f35602138b001afccd856d980625b1ac3
 kernelflo https://github.com/LineageOS/android_kernel_google_msm.git a4b9cf707b9acf6e5f6089d1121ae973efe399b0
+kernel49 https://android.googlesource.com/kernel/common f9b8314c64640cd10c7b14ce9d2a11a0dc02a941
+kernel316 https://github.com/torvalds/linux.git 19583ca584d6f574384e17fe7613dfaeadcdc4a6

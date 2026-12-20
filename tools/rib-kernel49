@@ -1,0 +1,48 @@
+#!/bin/bash
+# Build Linux 4.9 for the Pre 3: out/pre3/k49/Pre3-49.uImage for tests from
+# RAM. The base is Google's Android 4.9. Linux 3.16, the last version with this
+# chip, adds arch/arm/mach-msm, which tools/rib49 adapts.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="$PWD/out/pre3/k49"
+mkdir -p "$out"
+volume=rib-k49
+lock() { awk -v b="$1" '$1==b{print $3}' pre3-kernel34.lock; }
+docker image inspect webos-android:pre3 >/dev/null
+docker volume create "$volume" >/dev/null
+commit="$(lock kernel49) $(lock kernel316)"
+have=$(docker run --rm --network none -v "$volume:/src" webos-android:pre3 sh -c 'cat /src/.rib-commit 2>/dev/null || true')
+if [[ $have != "$commit" ]]; then
+    git -C sources/kernel49 archive "$(lock kernel49)" | docker run --rm -i --network none -v "$volume:/src" webos-android:pre3 \
+        bash -ec 'find /src -mindepth 1 -delete; tar -xf - -C /src'
+    git -C sources/kernel316 archive "$(lock kernel316)" arch/arm/mach-msm | docker run --rm -i --network none -v "$volume:/src" webos-android:pre3 \
+        bash -ec 'tar -xf - -C /src; echo "$1" > /src/.rib-commit' _ "$commit"
+fi
+docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib49:/rib49:ro" -v "$PWD/tools/rib34:/rib34:ro" -v "$out:/out" webos-android:pre3 bash -ec '
+cd /src
+export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
+mk() { make -j8 HOSTCFLAGS="-O2 -fcommon -w" "$@"; }
+bash /rib49/patch-mach
+arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
+printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
+mk allnoconfig > /out/config.log 2>&1 || { tail -20 /out/config.log; exit 1; }
+# Choices hide later options, so a second round may find more.
+for round in 1 2 3; do
+    grep -vE "^(#|$)" /rib49/config | while IFS="=" read -r k v; do
+        sed -i "/^$k=/d; /^# $k is not set/d" .config
+        if test "$v" = n; then echo "# $k is not set"; else echo "$k=$v"; fi >> .config
+    done
+    mk olddefconfig > /out/config.log 2>&1
+done
+grep -vE "^(#|$)" /rib49/config | while IFS="=" read -r k v; do
+    if test "$v" = n; then
+        if grep -q "^$k=" .config; then echo "still on: $k"; fi
+    else grep -qxF "$k=$v" .config || echo "not set: $k=$v"; fi
+done
+cp .config /out/config
+mk -k KCFLAGS="-Wno-error" zImage > /out/build.log 2>&1 || { grep -nE "error|undefined|multiple|No rule" /out/build.log | head -40; exit 1; }
+cp arch/arm/boot/zImage System.map /out/
+cp vmlinux /out/
+arm-linux-gnueabi-objdump -h vmlinux | grep -E "head[.]text +[0-9a-f]+ +c0008000 "
+mkimage -A arm -O linux -T kernel -C none -a 0x208000 -e 0x208000 -n Pre3-4.9 -d /out/zImage /out/Pre3-49.uImage'
+shasum -a 256 "$out/Pre3-49.uImage"
