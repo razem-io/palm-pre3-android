@@ -40,7 +40,7 @@ mkdir -p vendor/etc/wifi
 cp /a/external/wpa_supplicant_8/wpa_supplicant/wpa_supplicant_template.conf vendor/etc/wifi/wpa_supplicant.conf
 cp -a $p/root/. rib/root/
 rm -rf rib/root/{system,dev,proc,sys}
-cp /src/rib81/init.rib.rc /src/rib81/ueventd.rib.rc /src/rib81/fstab.rib rib/root/
+cp /src/rib81/init.rib.rc /src/rib81/init.test.rc /src/rib81/ueventd.rib.rc /src/rib81/fstab.rib rib/root/
 # A failing service must not send the phone into a recovery it does not have.
 sed -i "/^ *critical$/d" rib/root/*.rc etc/init/*.rc vendor/etc/init/*.rc
 # Twice this much address space is needed in one piece.
@@ -75,7 +75,13 @@ if [ "$full" != full ] && [ -s /out/payload ] && [ -s /out/base.list ] &&
 fi
 echo "new payload"
 rm -f /out/patch /out/base.list
-squash /t/system /out/payload
+# The phone unpacks this file once. Read directly from the storage it needs
+# less memory than a compressed file system.
+mkdir /img
+size=$(( ($(du -sm --apparent-size /t/system | cut -f1) * 108 / 100 + 24) * 1048576 ))
+make_ext4fs -T 1 -J -S $p/obj/ETC/file_contexts.bin_intermediates/file_contexts.bin -L system -l $size -a system /img/system.img /t/system $p/system
+[ $(stat -c %s /img/system.img) = $size ]
+mksquashfs /img /out/payload -no-progress -comp gzip -no-exports -noappend -no-recovery -b 131072 -all-root | tail -3
 cp /new.list /out/base.list
 du -sh /t/system; du -sk /t/system/* | sort -n | tail -12
 ' "${1:-}"

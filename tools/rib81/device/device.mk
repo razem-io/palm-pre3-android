@@ -23,6 +23,7 @@ PRODUCT_PACKAGES += \
     rib-mic \
     libgenlock \
     LatinIME \
+    Recorder \
     wpa_supplicant \
     wpa_supplicant.conf \
     wificond
@@ -52,3 +53,6 @@ PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.heapmaxfree=2m \
     debug.sf.nobootanimation=1 \
     persist.sys.sdcardfs=force_off
+
+# What is on the screen all the time is compiled completely.
+PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Trebuchet Settings LatinIME

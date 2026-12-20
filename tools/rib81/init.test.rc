@@ -1,0 +1,12 @@
+# Started from the computer: silent, awake and with a complete log.
+on post-fs-data
+    # Sound runs, but the speaker stays off until this file is gone.
+    write /data/rib-mute 1
+
+on boot
+    # The host wants to talk to the phone. "nap" lets go of this lock.
+    write /sys/power/wake_lock rib-test
+
+service riblog /system/bin/logcat -v threadtime -b all -f /data/rib-log
+    class core
+    seclabel u:r:su:s0

@@ -13,6 +13,9 @@ and "test ..." as in rib34/rib_test.c. Results are in out/pre3/k44. Android
 restarts after the last line; with "follow" as the last line it stays up and
 takes further lines as they are added to FILE, until "end".
 
+"boot81" makes bootie start Android 8.1 from now on. It uses the files of the
+last --android81 session and replaces the kernel of Android 4.4 in /boot.
+
 "install" copies the running Android into its place on the internal storage,
 "compare" prints checksums of everything that must not change, "boot44" makes
 bootie start Android 4.4 from now on and "boot41" the old Android 4.1.2.
@@ -162,7 +165,7 @@ def session(fd,steps):
             else: data=b'A'+data
             put(data)
             print('payload sent',round(time.monotonic()-begin,1),flush=True)
-            answer=until(lambda n,d:n=='line' and d.startswith(b'RIB34_ANDROID'),200 if eight else 60)
+            answer=until(lambda n,d:n=='line' and d.startswith(b'RIB34_ANDROID'),600 if eight else 60)
             if not answer or b'error=0' not in answer: return False
         started=True;good=True
         for step in lines(steps,lambda:until(lambda n,d:False,.5)):
@@ -210,12 +213,12 @@ def session(fd,steps):
                 put(step.encode()+b'\n')
                 until(lambda n,d:n=='line' and d.startswith((b'RIB34_RESTART',b'RIB34_RECOVER')),20)
                 return good
-            elif word in ('install','boot44','boot41','compare'):
+            elif word in ('install','boot44','boot81','boot41','compare'):
                 # No sign of life during a transfer, the phone would take it for data.
-                started=word!='boot44'
+                started=word not in ('boot44','boot81')
                 put(step.encode()+b'\n')
                 ok=True
-                if word=='boot44':
+                if word in ('boot44','boot81'):
                     ok=bool(until(lambda n,d:n=='line' and d.startswith(b'RIB34_SEND'),20))
                     if ok: put(package((out/'Pre3-34-internal.uImage').read_bytes()))
                     started=True

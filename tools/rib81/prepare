@@ -58,6 +58,11 @@ grep -q "rib: no warning" $l
 h=/a/frameworks/base/libs/hwui/ProgramCache.cpp
 sed -i "/shader.append(gFS_Main_AddDither);/s/^\( *\).*shader/\1if ((false)) shader/" $h
 grep -q "if ((false)) shader.append(gFS_Main_AddDither);" $h
+# On small phones Android expects a kernel that reports memory pressure, and sets
+# all limits of the older guard in the kernel to zero. Then nothing ends old apps.
+k=/a/system/core/lmkd/lmkd.c
+sed -i "s/^    use_inkernel_interface = has_inkernel_module && !is_go_device;\$/    use_inkernel_interface = has_inkernel_module;  \/\/ rib: 3.4 has no other/" $k
+grep -q "rib: 3.4 has no other" $k
 # Screen and touch of this kernel switch on when somebody writes "on" into
 # /sys/power/state, as Android did up to version 7. Its own locks decide when
 # the processor sleeps, so no thread has to ask for it.

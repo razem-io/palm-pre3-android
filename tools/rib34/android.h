@@ -179,13 +179,14 @@ static void host(int fd,char *s){
         snprintf(r,sizeof r,"RIB34_INSTALL ok=%d %s\n",ok,why);
         line(fd,r);
     }
-    else if(!strcmp(s,"boot44")){
+    else if(!strcmp(s,"boot44")||!strcmp(s,"boot81")){
+        int new81=s[4]=='8';
         /* Which kernel starts from now on; it comes from the host. */
         command("alive 300");
         line(fd,"RIB34_SEND\n");
         int bad=receive(fd,"/data/rib-uimage");
         allow_writing(1);
-        snprintf(r,sizeof r,"RIB34_BOOT android=4.4 received=%d ok=%d\n",!bad,!bad&&choose_kernel(NEW_KERNEL,"/data/rib-uimage","/data/rib-boot"));
+        snprintf(r,sizeof r,"RIB34_BOOT android=%s received=%d ok=%d\n",new81?"8.1":"4.4",!bad,!bad&&choose_kernel(new81?KERNEL81:NEW_KERNEL,"/data/rib-uimage","/data/rib-boot"));
         unlink("/data/rib-uimage");
         line(fd,r);
     }

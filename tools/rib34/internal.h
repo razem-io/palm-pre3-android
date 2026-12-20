@@ -5,6 +5,7 @@
  * Every start counts until Android is ready. After three unfinished starts
  * the phone goes back to Android 4.1.2 by itself. */
 #include <linux/dm-ioctl.h>
+#include <linux/fiemap.h>
 #include <linux/fs.h>
 #include <sys/ioctl.h>
 #include "layout.h"
@@ -16,6 +17,7 @@
 #define TRIES "RIBTRIES"
 #define OLD_KERNEL "uImage-rib"
 #define NEW_KERNEL "uImage-rib44"
+#define KERNEL81 "uImage-rib81"
 static void sha_fd(int fd,unsigned long long at,unsigned long long left,char *hex){
     static unsigned char b[1<<18] __attribute__((aligned(4096)));
     struct sha s;
@@ -86,9 +88,11 @@ static int dm(int fd,unsigned long op,struct dm_ioctl *d,size_t size,const char 
     strcpy(d->name,name);
     return ioctl(fd,op,d);
 }
-/* Part of p15 as a disk of its own. */
-static int map(const char *name,unsigned long long start,unsigned long long size,unsigned flags){
-    static union {struct dm_ioctl d;char b[1024];} u;
+/* Parts of p15, one after the other, as a disk of its own. */
+#define PIECES 1024
+struct piece {unsigned long long start,size;};
+static int map_pieces(const char *name,const struct piece *p,unsigned count,unsigned flags){
+    static union {struct dm_ioctl d;char b[PIECES*96];} u;
     char path[64];
     unsigned a,b;
     FILE *f=fopen(MMC "mmcblk0p15/dev","r");
@@ -102,12 +106,18 @@ static int map(const char *name,unsigned long long start,unsigned long long size
     unsigned long long dev=u.d.dev;
     if(!r){
         memset(&u,0,sizeof u);
-        struct dm_target_spec *t=(void *)(u.b+sizeof u.d);
-        t->length=size;
-        strcpy(t->target_type,"linear");
-        int n=sprintf((char *)(t+1),"%u:%u %llu",a,b,start-LVM_START);
-        t->next=(sizeof *t+n+8)&~7;
-        u.d.target_count=1;
+        char *to=u.b+sizeof u.d;
+        unsigned long long at=0;
+        for(unsigned i=0;i<count;i++){
+            struct dm_target_spec *t=(void *)to;
+            t->sector_start=at;
+            t->length=p[i].size;
+            strcpy(t->target_type,"linear");
+            int n=sprintf((char *)(t+1),"%u:%u %llu",a,b,p[i].start-LVM_START);
+            t->next=(sizeof *t+n+8)&~7;
+            to+=t->next;at+=p[i].size;
+        }
+        u.d.target_count=count;
         r=dm(c,DM_TABLE_LOAD,&u.d,sizeof u,name,flags);
     }
     if(!r){
@@ -120,6 +130,49 @@ static int map(const char *name,unsigned long long start,unsigned long long size
     snprintf(path,sizeof path,"/dev/block/%s",name);
     unlink(path);
     return r?r:mknod(path,S_IFBLK|0600,makedev((dev>>8)&0xfff,(dev&0xff)|((dev>>12)&0xfff00)));
+}
+static int map(const char *name,unsigned long long start,unsigned long long size,unsigned flags){
+    struct piece p={start,size};
+    return map_pieces(name,&p,1,flags);
+}
+/* A complete file of the mapped user data as a read-only disk. A loop device
+ * would keep everything in memory twice. The file must never change again. */
+static int map_file(const char *name,const char *path){
+    static struct piece p[PIECES];
+    static union {struct fiemap m;char b[sizeof(struct fiemap)+64*sizeof(struct fiemap_extent)];} u;
+    unsigned n=0;
+    int last=0,f=open(path,O_RDONLY|O_CLOEXEC);
+    unsigned long long at=0,size=f<0?0:lseek64(f,0,SEEK_END);
+    if(!size||size%4096)goto bad;
+    while(!last&&at<size){
+        memset(&u,0,sizeof u);
+        u.m.fm_start=at;
+        u.m.fm_length=size-at;
+        u.m.fm_flags=FIEMAP_FLAG_SYNC;
+        u.m.fm_extent_count=64;
+        if(ioctl(f,FS_IOC_FIEMAP,&u)||!u.m.fm_mapped_extents)goto bad;
+        for(unsigned i=0;i<u.m.fm_mapped_extents;i++){
+            struct fiemap_extent *e=&u.m.fm_extents[i];
+            unsigned long long start=DATA_START+e->fe_physical/512,len=e->fe_length;
+            /* No holes, and only plain blocks inside the user data. */
+            if(e->fe_logical!=at||!len||len%4096||e->fe_physical%4096||(e->fe_flags&~(FIEMAP_EXTENT_LAST|FIEMAP_EXTENT_MERGED))
+               ||start+len/512>DATA_START+DATA_SIZE)goto bad;
+            if(at+len>size)len=size-at;
+            if(n&&p[n-1].start+p[n-1].size==start)p[n-1].size+=len/512;
+            else if(n==PIECES)goto bad;
+            else{p[n].start=start;p[n++].size=len/512;}
+            at+=len;last=e->fe_flags&FIEMAP_EXTENT_LAST;
+        }
+    }
+    close(f);
+    if(at!=size){errno=EINVAL;return -1;}
+    char s[80];
+    snprintf(s,sizeof s,"RIB34_MAP %s bytes=%llu pieces=%u\n",name,size,n);
+    klog(s);
+    return map_pieces(name,p,n,DM_READONLY_FLAG);
+bad:
+    if(f>=0)close(f);
+    return -1;
 }
 static int link_to(const char *target){
     char now_is[64]="";
@@ -143,7 +196,7 @@ static int choose_kernel(const char *target,const char *source,const char *at){
         /* /boot has no room for two new kernels. Android 4.1.2 starts until
          * the new one is complete. */
         if(!link_to(OLD_KERNEL))goto out;
-        unlink("uImage.copy");unlink(target);sync();
+        unlink("uImage.copy");unlink(NEW_KERNEL);unlink(KERNEL81);sync();
         int i=open(source,O_RDONLY|O_CLOEXEC),o=open("uImage.copy",O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0644);
         while(i>=0&&o>=0&&(n=read(i,c,sizeof c))>0)if(write(o,c,n)!=n){n=-1;break;}
         bad=i<0||o<0||n||fsync(o);
@@ -237,16 +290,22 @@ static int folder(const char *path,mode_t mode,int uid,int gid){
     if(mkdir(path,mode)&&errno!=EEXIST)return 0;
     return !chown(path,uid,gid)&&!chmod(path,mode);
 }
-static void internal_start(void){
-    union sector u;
-    int disk=-1;
+/* Opens the storage and counts this start. */
+static int count_start(void){
+    int disk;
     for(int i=0;i<100&&access(MMC "mmcblk0p15",F_OK);i++)usleep(100000);
     allow_writing(1);
     disk=disk_open(O_RDWR);
-    if(disk<0||!head_read(disk,&u))go_back("no system");
+    if(disk<0)go_back("storage");
     unsigned n=tries(disk);
     if(n>=3){tries_set(disk,0);go_back("three unfinished starts");}
     if(tries_set(disk,n+1))go_back("cannot count");
+    return disk;
+}
+static void internal_start(void){
+    union sector u;
+    int disk=count_start();
+    if(!head_read(disk,&u))go_back("no system");
     close(disk);
     mkdir("/system",0755);
     if(map("rib-system",SYSTEM_START,(u.head.size+511)/512,DM_READONLY_FLAG)

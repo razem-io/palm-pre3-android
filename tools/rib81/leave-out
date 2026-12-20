@@ -5,3 +5,21 @@ priv-app/Updater
 priv-app/Camera2
 app/Exchange2
 app/Email
+# Never used here, but each would keep several megabytes of memory.
+priv-app/AudioFX
+priv-app/ManagedProvisioning
+priv-app/OneTimeInitializer
+priv-app/CtsShimPrivPrebuilt
+app/CtsShimPrebuilt
+app/Bluetooth
+app/BluetoothMidiService
+app/BuiltInPrintService
+app/PrintRecommendationService
+app/PrintSpooler
+app/LockClock
+app/Development
+app/EasterEgg
+app/Terminal
+# Statistics for the makers of Android.
+etc/init/perfprofd.rc
+etc/init/storaged.rc
