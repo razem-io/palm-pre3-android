@@ -83,6 +83,8 @@ cp include/mach/{msm_smd,msm_smsm,msm_rpcrouter,remote_spinlock,smem_log,subsyst
 cp /old/include/linux/{msm_rpcrouter,msm_smd_pkt,remote_spinlock,rtc-msm}.h /new/compat/linux/
 cp /old/arch/arm/include/asm/remote_spinlock.h /new/compat/asm/'
 git -C sources/kernel316 show "$(lock kernel316):drivers/gpio/gpio-msm-v1.c" > "$out/from316/gpio-msm-v1.c"
+# The settings of the sensors are in Palm's drivers, the 3.4 port collects them.
+docker run --rm --network none -v rib-k34n:/old:ro -v "$out/from34:/new" webos-android:pre3 cp /old/arch/arm/mach-msm/rib_camera_regs.h /new/
 git -C sources/kernel34n show "$(lock kernel34n):drivers/i2c/busses/i2c-qup.c" > "$out/from34/i2c-qup.c"
 docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib49:/rib49:ro" -v "$PWD/tools/rib34:/rib34:ro" -v "$PWD/tools/rib-clock.h:/usr/local/include/rib-clock.h:ro" -v "$out:/out" webos-android:pre3 bash -ec '
 cd /src
@@ -98,6 +100,7 @@ bash /rib49/patch-sleep
 bash /rib49/patch-wifi
 bash /rib49/patch-gpu
 bash /rib49/patch-sound
+bash /rib49/patch-camera
 bash /rib49/patch-android
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list

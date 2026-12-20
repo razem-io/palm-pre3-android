@@ -39,7 +39,7 @@ config RIB_MODEM
 	bool "Link to the modem of the Palm Pre 3"
 	depends on MACH_RIB
 $&/ == 1 or die "modem Kconfig"' arch/arm/mach-msm/Kconfig
-grep -q RIB_MODEM arch/arm/mach-msm/Makefile || echo 'obj-$(CONFIG_RIB_MODEM) += modem/' >> arch/arm/mach-msm/Makefile
+grep -q ' modem/' arch/arm/mach-msm/Makefile || echo 'obj-$(CONFIG_RIB_MODEM) += modem/' >> arch/arm/mach-msm/Makefile
 grep -q '"msm_i2c.0"' arch/arm/mach-msm/devices-msm7x30.c || sed -i '/CLK_PCOM("core_clk",[[:space:]]*QUP_I2C_CLK/a\	CLK_PCOM("core_clk",	I2C_CLK,	"msm_i2c.0", OFF),' arch/arm/mach-msm/devices-msm7x30.c
 test "$(grep -cE '[[:space:]]I2C_CLK,' arch/arm/mach-msm/devices-msm7x30.c)" = 1
 # The type for the charging dock, see rib_power.c.

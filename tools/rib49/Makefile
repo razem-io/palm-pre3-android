@@ -5,5 +5,6 @@ obj-y += proccomm-regulator.o board-msm7x30-regulator.o rib_usb.o
 obj-y += dma.o
 obj-$(CONFIG_MMC_MSM) += rib_mmc.o
 obj-y += rib_io.o
+obj-$(CONFIG_RIB_MODEM) += rib_camera.o
 obj-$(CONFIG_CPU_FREQ) += rib_cpu.o
 obj-$(CONFIG_LEDS_CLASS) += rib_keylight.o

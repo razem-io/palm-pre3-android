@@ -16,6 +16,13 @@ void rib_watchdog_early(void);
 void rib_watchdog_alive(unsigned int seconds);
 void rib_restart(unsigned int reason);
 
+/* How fast the memory must be at least, the highest vote counts. */
+enum { RIB_VOTE_GPU, RIB_VOTE_CAMERA, RIB_VOTES };
+int rib_memory_vote(int who, unsigned long hz);
+
+/* Keeps memory for the large picture, see rib_camera.c. */
+void rib_camera_reserve(void);
+
 /* Pin settings, sent to the modem: pin, function, direction, pull, mA. */
 #define RIB_INPUT	0
 #define RIB_OUTPUT	1

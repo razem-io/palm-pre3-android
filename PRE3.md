@@ -702,7 +702,9 @@ Für den Ton kommen die DSP-Treiber aus 3.4 (`patch-sound`, `tools/rib49/sound`)
 
 Mit dem Ton wurde das Abbild zu groß für bootie (4.194.104 Byte). Es ist jetzt mit XZ statt gzip gepackt und hat 3.060.984 Byte.
 
-Es fehlen: die Kameras.
+Beide Kameras benutzen den Treiber aus 3.4 (`tools/rib34/rib_camera.c`). `patch-camera` ändert nur, woher er Strom, Takte und die Geschwindigkeit des Arbeitsspeichers bekommt. Geprüft am 20.12.2026: Die Testbilder der Sensoren (`/sys/module/rib_camera/parameters/pattern`) kommen in allen drei Auflösungen bitgenau so an wie unter 3.4.113. Vorschau und Foto mit der Rückkamera gehen in der Kamera-App.
+
+Damit sind alle Treiber der 3.4-Fassung nach 4.9 übertragen.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.

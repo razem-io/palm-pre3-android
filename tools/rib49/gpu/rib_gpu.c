@@ -18,6 +18,7 @@
 #include "kgsl_mmu.h"
 #include "clock-pcom.h"
 #include "proc_comm.h"
+#include "rib.h"
 
 #define GRP_RAIL	8
 #define RAIL_MANUAL	1
@@ -98,24 +99,33 @@ static const struct regulator_init_data rail_data = {
 
 /*
  * How fast the memory must be at least while something is drawn. The modem
- * takes the highest vote. This one can only be changed, not switched on.
+ * takes the highest vote of the two processors. The clock can only be changed,
+ * not switched on.
  */
-static unsigned long vote;
+static unsigned long votes[RIB_VOTES];
+static DEFINE_MUTEX(vote_lock);
+
+int rib_memory_vote(int who, unsigned long rate)
+{
+	unsigned int id = P_EBI1_FIXED_CLK, hz;
+	int rc;
+
+	mutex_lock(&vote_lock);
+	votes[who] = rate;
+	hz = max(votes[RIB_VOTE_GPU], votes[RIB_VOTE_CAMERA]);
+	rc = msm_proc_comm(PCOM_CLKCTL_RPC_MIN_RATE, &id, &hz);
+	mutex_unlock(&vote_lock);
+	return rc || (int)id < 0 ? -EINVAL : 0;
+}
 
 static int vote_set(struct clk_hw *hw, unsigned long rate, unsigned long parent)
 {
-	unsigned int id = P_EBI1_FIXED_CLK, hz = rate;
-	int rc = msm_proc_comm(PCOM_CLKCTL_RPC_MIN_RATE, &id, &hz);
-
-	if (rc || (int)id < 0)
-		return -EINVAL;
-	vote = rate;
-	return 0;
+	return rib_memory_vote(RIB_VOTE_GPU, rate);
 }
 
 static unsigned long vote_get(struct clk_hw *hw, unsigned long parent)
 {
-	return vote;
+	return votes[RIB_VOTE_GPU];
 }
 
 static long vote_round(struct clk_hw *hw, unsigned long rate,

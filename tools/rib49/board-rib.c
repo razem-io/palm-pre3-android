@@ -117,6 +117,7 @@ static void __init rib_reserve(void)
 	if (!rib_fb_start)
 		panic("no memory for the display");
 	memblock_remove(rib_fb_start, size);
+	rib_camera_reserve();
 }
 
 static void __init rib_init_irq(void)

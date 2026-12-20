@@ -1,0 +1,35 @@
+#!/bin/bash
+# Inside the 4.9 tree: the driver for both cameras from the 3.4 port.
+set -euo pipefail
+d=arch/arm/mach-msm
+tmp=$(mktemp -d)
+cp /rib34/rib_camera.c /rib49/rib_camera.h /out/from34/rib_camera_regs.h "$tmp/"
+perl -0pi -e '
+s/#include <mach\/gpiomux.h>\n// == 1 or die "includes 1";
+s/#include <mach\/rpc_pmapp.h>\n#include <mach\/board.h>\n#include "devices.h"\n#include "footswitch.h"\n/#include "rib_camera.h"\n/ == 1 or die "includes 2";
+# The speed of the memory is a vote here, not a clock.
+s/"csi_clk", "ebi1_vfe_clk", "cam_m_clk"/"csi_clk", "cam_m_clk"/ == 1 or die "clock names";
+s/153600000, 192000000, 24000000/153600000, 24000000/ == 1 or die "clock rates";
+s/clk_get\(NULL, clock_names\[i\]\)/rib_camera_clock(clock_names[i])/ == 1 or die "clocks";
+s/\*io, \*analog, \*rail;/*io, *analog;/ == 1 or die "rail 1";
+s/rc = supply\(&cam.rail, "fs_vfe", 0\);/rc = rib_camera_rail(true);/ == 1 or die "rail 2";
+s/\tif \(cam.rail\)\n\t\tregulator_disable\(cam.rail\);\n/\trib_memory_vote(RIB_VOTE_CAMERA, 0);\n\trib_camera_rail(false);\n/ == 1 or die "rail 3";
+s/\tregulator_put\(cam.rail\);\n// == 1 or die "rail 4";
+s/cam.rail = cam.io/cam.io/ == 1 or die "rail 5";
+s/(\tfor \(i = 0; i < CLOCKS; i\+\+\) \{\n\t\tstruct clk)/\trib_memory_vote(RIB_VOTE_CAMERA, 192000000);\n$1/ == 1 or die "vote";
+s/\tFS_PCOM\(FS_VFE, "fs_vfe", NULL\),\n// == 1 or die "rail 6";
+s/(\tmsm_device_i2c_2.dev.platform_data = )/\t\/* From now on the power does not follow the clocks by itself. *\/
+	if (rib_camera_rail_set(PCOM_CLKCTL_RPC_RAIL_ENABLE, 0) ||
+	    rib_camera_rail_set(PCOM_CLKCTL_RPC_RAIL_CONTROL, RAIL_MANUAL) ||
+	    rib_camera_rail(false))
+		return -ENODEV;
+$1/ == 1 or die "rail 7"' "$tmp/rib_camera.c"
+for f in rib_camera.c rib_camera.h rib_camera_regs.h; do
+    cmp -s "$tmp/$f" $d/$f || cp "$tmp/$f" $d/
+done
+grep -q '"msm_i2c.2"' $d/devices-msm7x30.c || sed -i '/CLK_PCOM("core_clk",[[:space:]]*I2C_CLK/a\	CLK_PCOM("core_clk",	I2C_2_CLK,	"msm_i2c.2", OFF),' $d/devices-msm7x30.c
+grep -q '"msm_i2c.2"' $d/devices-msm7x30.c
+# Both supplies have another voltage here than in Qualcomm's own phone.
+sed -i -E 's/(PCOM_VREG_LDO\(ldo11, 21, NULL,  2600000,  )2600000/\12850000/; s/(PCOM_VREG_LDO\(ldo13, 15, NULL,  )2900000/\11800000/' $d/board-msm7x30-regulator.c
+grep -q 'ldo11, 21, NULL,  2600000,  2850000' $d/board-msm7x30-regulator.c
+grep -q 'ldo13, 15, NULL,  1800000,  3050000' $d/board-msm7x30-regulator.c
