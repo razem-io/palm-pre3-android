@@ -20,3 +20,6 @@ RTC_INTF_ALARM_DEV=n
 # libraries lie there, with the usual 3 GB they do not.
 VMSPLIT_2G=n
 VMSPLIT_3G=y
+# Android 8 no longer answers when the kernel wants it to stop drawing.
+FB_EARLYSUSPEND=n
+NO_USER_SPACE_SCREEN_ACCESS_CONTROL=y

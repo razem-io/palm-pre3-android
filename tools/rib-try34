@@ -220,7 +220,8 @@ def session(fd,steps):
                 ok=True
                 if word in ('boot44','boot81'):
                     ok=bool(until(lambda n,d:n=='line' and d.startswith(b'RIB34_SEND'),20))
-                    if ok: put(package((out/'Pre3-34-internal.uImage').read_bytes()))
+                    home_of={'boot44':'out/pre3/k34','boot81':'out/pre3/k34n'}[word]
+                    if ok: put(package((Path(home_of)/'Pre3-34-internal.uImage').read_bytes()))
                     started=True
                 end={'install':b'RIB34_INSTALL','compare':b'RIB34_DONE'}.get(word,b'RIB34_BOOT')
                 answer=ok and until(lambda n,d:n=='line' and d.startswith(end),240)
