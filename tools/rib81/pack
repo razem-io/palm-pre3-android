@@ -18,6 +18,13 @@ a=/guest/adreno
 cp $a/libgsl.so vendor/lib/
 cp $a/libsc-a2xx.so lib/  # opened by this path
 cp $a/lib{EGL,GLESv1_CM,GLESv2}_adreno200.so $a/eglsubAndroid.so lib/egl/  # the libraries know this path
+# The free graphics driver (tools/mesa/build-android). Android looks in
+# vendor/lib/egl first, so it wins over the Adreno files; its common part is
+# found through /system/lib/egl. /data/rib-adreno brings Adreno back.
+m=/guest/mesa/android/egl
+mkdir -p vendor/lib/egl rib/no-egl
+cp $m/lib{EGL,GLESv1_CM,GLESv2}_mesa.so vendor/lib/egl/
+cp $m/libgallium_dri.so lib/egl/
 tar -xOf /guest/api19/files.tar $(tar -tf /guest/api19/files.tar | grep "lib/libstlport.so$") > vendor/lib/libstlport.so
 mkdir -p etc/firmware
 cp $a/yamato_p{m4,fp}.fw etc/firmware/

@@ -732,7 +732,7 @@ Bei der Installation gingen beim ersten Übertragen des Android-Pakets Bytes ver
 
 ### Freier Grafiktreiber
 
-Mesa 26.3.2 mit freedreno (a2xx) und einem eigenen Teil für die KGSL-Schnittstelle des Kernels ersetzt die Adreno-Dateien. `tools/mesa/build-android` baut ihn gegen den Android-Baum, `tools/mesa/kgsl.patch` enthält alle Änderungen an Mesa (`tools/mesa/save-patch` schreibt sie). Zum Ausprobieren liegt er in `/data/mesa/egl` und wird über `/system/lib/egl` gelegt. Ein Neustart bringt die Adreno-Dateien zurück.
+Mesa 26.3.2 mit freedreno (a2xx) und einem eigenen Teil für die KGSL-Schnittstelle des Kernels ersetzt die Adreno-Dateien. `tools/mesa/build-android` baut ihn gegen den Android-Baum, `tools/mesa/kgsl.patch` enthält alle Änderungen an Mesa (`tools/mesa/save-patch` schreibt sie). Seit dem Abend des 20.12.2026 ist er fest installiert, zusammen mit dem Kernel 4.9.337 #87, der die Fences dafür hat. `tools/rib81/pack` legt Mesa nach `/system/vendor/lib/egl`; dort sucht Android zuerst, die Adreno-Dateien bleiben in `/system/lib/egl`. Liegt die Datei `/data/rib-adreno` vor, deckt `init.rib.rc` beim Start den Mesa-Ordner leer ab, und Android nimmt wieder die Adreno-Dateien. Gemessen nach der Installation: 1078 Bilder in 17 s, 11 ms in der Mitte, kein verspätetes Bild. Beim ersten Start des neuen Pakets unter 3.4.113 aus dem RAM meldete Android einmal, die System-UI reagiere nicht; unter 4.9 kam das nicht vor.
 
 Fehler im Bild, die behoben sind:
 
