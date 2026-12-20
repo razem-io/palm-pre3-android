@@ -1,0 +1,28 @@
+#!/bin/bash
+# Inside the 4.9 tree: what sleep needs outside of rib_sleep.c. 3.16 had lost
+# these parts already, they come from 3.4.
+set -euo pipefail
+m=arch/arm/mach-msm
+put() { cmp -s "$1" "$2" || cp "$1" "$2"; }
+put /rib49/sleep/rib_sleep.h $m/include/mach/rib_sleep.h
+put /rib49/sleep/vic.c $m/rib_vic_sleep.h
+put /rib49/sleep/gpio.c drivers/gpio/rib_gpio_sleep.h
+f=$m/irq-vic.c
+grep -q rib_vic_sleep $f || echo '#include "rib_vic_sleep.h"' >> $f
+# Later versions have these two names swapped, the modem counts as in 3.4.
+sed -i -e 's/\[INT_ADSP_A9_A11\] = 10/[INT_AD5A_MPROC_APPS_0] = 10/' \
+    -e 's/\[INT_ADSP_A11\] = SMSM_FAKE_IRQ/[INT_AD5A_MPROC_APPS_1] = SMSM_FAKE_IRQ,\n\t[INT_A9_M2A_2] = SMSM_FAKE_IRQ/' $f
+test "$(grep -cE 'INT_AD5A_MPROC_APPS_[01]\] =|INT_A9_M2A_2\] =' $f)" = 3
+f=drivers/gpio/gpio-msm-v1.c
+grep -q rib_gpio_sleep $f || echo '#include "rib_gpio_sleep.h"' >> $f
+# Sleep stops the timer that udelay() counts with.
+f=drivers/clocksource/qcom-timer.c
+grep -q msm7x30_timer_wake $f || cat >> $f <<'T'
+
+#ifdef CONFIG_ARCH_MSM7X30
+void msm7x30_timer_wake(void)
+{
+	writel(TIMER_ENABLE_EN, source_base + TIMER_ENABLE);
+}
+#endif
+T

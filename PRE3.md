@@ -648,7 +648,15 @@ Die Verbindung zum Modem (`patch-modem`, `tools/rib49/modem`) ist die der 3.4-Fa
 
 Akkustand und Laden kommen aus `tools/rib34/rib_power.c`, gemeinsam mit 3.4. Werte und Laderegister sind gleich. Beim Test zog das Telefon noch mehr Strom, als das Kabel liefert; das tut es unter 3.4 in den ersten 20 Sekunden auch. Ein Anstieg des Akkustands unter 4.9 ist noch nicht gemessen.
 
-Es fehlen: Schlaf, WLAN, Ton, Kameras, Grafik und die Einstellungen für Android.
+Den Schlaf steuert `tools/rib49/modem/rib_sleep.c`. Das Modem schaltet den Prozessor ab und wieder ein, die Absprache ist die aus 3.4. Zustand sichern und zurückholen erledigt jetzt der allgemeine ARM-Code von Linux. `tools/rib49/sleep` ergänzt Interrupts, Pins und Zeitgeber. Zum Prüfen:
+
+- `echo 5 > /sys/kernel/debug/rib_rehearse` durchläuft fünfmal den Aufwachcode, ohne zu schlafen. Der Emulator macht das bei jedem Start.
+- `/sys/power/pm_test` probt die Stufen einzelner Treiber.
+- `echo 8 > /sys/module/rib_sleep/parameters/wake_after`, dann `echo mem > /sys/power/state`: Das Telefon schläft acht Sekunden.
+
+Geprüft sind Schlafzeiten von 3 bis 40 Sekunden. Arbeitsspeicher und Uhr stimmen danach. Interner Speicher, Display-Ansteuerung, Tasten und die Rettung bei einem Hänger laufen weiter, die USB-Verbindung bleibt nutzbar. Nicht geprüft sind das Wecken durch Einschalttaste oder Wecker, Stunden am Stück und der Verbrauch. Dem Modem muss der Kernel sagen, dass der Arbeitsspeicher seinen Inhalt behalten soll (`MEMORY_KEEPS_DATA`).
+
+Es fehlen: WLAN, Ton, Kameras, Grafik und die Einstellungen für Android.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.

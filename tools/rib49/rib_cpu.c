@@ -14,6 +14,7 @@
 #include <linux/init.h>
 #include <linux/io.h>
 #include <mach/msm_iomap.h>
+#include <mach/rib_sleep.h>
 #include "clock-pcom.h"
 #include "proc_comm.h"
 
@@ -55,6 +56,8 @@ static const struct step steps[] = {
 	{ 1401600, 2, 3, 0, AXI_MAX, VDD(1250),  73, 0, 1, 0 },
 };
 #define BACKUP	(&steps[4])
+/* The memory clock: needs no PLL while the processor is being switched off. */
+static const struct step asleep = { 192000, -1, 1, 0,  61440000, VDD(900) };
 
 static struct cpufreq_frequency_table table[ARRAY_SIZE(steps) + 1];
 static const struct step *now;
@@ -88,6 +91,8 @@ static int pll_on(int pll)
 {
 	int wait = 200;
 
+	if (pll < 0)
+		return 0;
 	writel(readl(PLL_ENA) | BIT(pll), PLL_ENA);
 	mb();
 	while (!(readl(PLL_STATUS(pll)) & BIT(16))) {
@@ -102,6 +107,8 @@ static int pll_on(int pll)
 
 static void pll_off(int pll)
 {
+	if (pll < 0)
+		return;
 	writel(readl(PLL_ENA) & ~BIT(pll), PLL_ENA);
 	mb();
 }
@@ -119,14 +126,14 @@ static void set_source(const struct step *s)
 	mb();
 }
 
-static int rib_cpu_target(struct cpufreq_policy *policy, unsigned int index)
+static int change(const struct step *to, bool keep_vdd)
 {
-	const struct step *to = &steps[index], *from = now;
+	const struct step *from = now;
 	int rc;
 
 	if (to == from)
 		return 0;
-	if (to->vdd > from->vdd) {
+	if (to->vdd > from->vdd && !keep_vdd) {
 		rc = set_vdd(to->vdd);
 		if (rc)
 			return rc;
@@ -166,13 +173,35 @@ static int rib_cpu_target(struct cpufreq_policy *policy, unsigned int index)
 	now = to;
 	if (to->axi < from->axi)
 		set_axi(to->axi);
-	if (to->vdd < from->vdd)
+	if (to->vdd < from->vdd && !keep_vdd)
 		set_vdd(to->vdd);
 	return 0;
 fail:
 	set_axi(now->axi);
-	set_vdd(now->vdd);
+	if (!keep_vdd)
+		set_vdd(now->vdd);
 	return rc;
+}
+
+static int rib_cpu_target(struct cpufreq_policy *policy, unsigned int index)
+{
+	return change(&steps[index], false);
+}
+
+/* The order as in Linux 3.4: the voltage stays until the modem cuts it, and
+ * the voltage control is set up again last. */
+static const struct step *awake;
+
+int rib_cpu_sleep(void)
+{
+	awake = now;
+	return now ? change(&asleep, true) : 0;
+}
+
+void rib_cpu_wake(void)
+{
+	if (awake && change(awake, true))
+		pr_err("rib: processor clock stays at %u kHz\n", now->khz);
 }
 
 static unsigned int rib_cpu_get(unsigned int cpu)
@@ -195,14 +224,23 @@ static struct cpufreq_driver rib_cpu_driver = {
 	.attr		= cpufreq_generic_attr,
 };
 
-static int __init rib_cpu_init(void)
+/* Voltage control for switching by hand and for sleeping. */
+void rib_cpu_wake_voltage(void)
 {
-	/* Voltage control for switching by hand and for sleeping. */
-	static const u32 saw_setup[][2] __initconst = {
+	static const u32 saw_setup[][2] = {
 		{ 0x04, 0 }, { 0x10, 0x05 }, { 0x14, 0x18 }, { 0x18, 0x6666 },
 		{ 0x1C, 0xFF000666 }, { 0x24, 1 }, { 0x28, 3 }, { 0x2C, 0 },
 		{ 0x30, 1 }, { 0x34, 0 }, { 0x38, 0 },
 	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(saw_setup); i++)
+		writel(saw_setup[i][1], saw + saw_setup[i][0]);
+	mb();
+}
+
+static int __init rib_cpu_init(void)
+{
 	u32 sel, ctl, l = readl(PLL2_L) & 0xFF;
 	int i;
 
@@ -225,9 +263,7 @@ static int __init rib_cpu_init(void)
 		pr_err("rib: unknown processor clock, it stays as it is\n");
 		return -ENODEV;
 	}
-	for (i = 0; i < ARRAY_SIZE(saw_setup); i++)
-		writel(saw_setup[i][1], saw + saw_setup[i][0]);
-	mb();
+	rib_cpu_wake_voltage();
 	if (set_vdd(now->vdd) || pll_on(now->pll) || set_axi(now->axi))
 		return -EIO;
 	pr_info("rib: processor runs at %u kHz\n", now->khz);

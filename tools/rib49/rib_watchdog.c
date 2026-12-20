@@ -22,6 +22,7 @@
 #include <linux/timer.h>
 #include <asm/fiq.h>
 #include <mach/msm_iomap.h>
+#include <mach/rib_sleep.h>
 #include "proc_comm.h"
 #include "rib.h"
 
@@ -40,7 +41,7 @@
 static unsigned long over;
 static struct fiq_handler rib_fiq = { .name = "watchdog" };
 
-static void __init feed(void)
+static void feed(void)
 {
 	writel(0, WDT_EN);
 	writel(1, WDT_RST);
@@ -50,9 +51,14 @@ static void __init feed(void)
 	writel(1, WDT_RST);
 }
 
-/* Called twice: as soon as the registers are mapped, and again after the
- * interrupt controller was set up. */
-void __init rib_watchdog_early(void)
+void rib_watchdog_sleep(void)
+{
+	writel(0, WDT_EN);
+	mb();
+}
+
+/* Sleep wipes the registers of the fast interrupt. */
+void rib_watchdog_wake(void)
 {
 	struct pt_regs regs = { };
 
@@ -61,13 +67,20 @@ void __init rib_watchdog_early(void)
 	regs.ARM_r10 = PCOM_RESET_CHIP;
 	regs.ARM_fp = 0x77665501;
 	regs.ARM_ip = (unsigned long)(RIB_KLOG_BASE + RIB_HUNG);
-	set_fiq_handler(&rib_fiq_start, &rib_fiq_end - &rib_fiq_start);
 	set_fiq_regs(&regs);
 	feed();
 	writel(readl(VIC_INT_SELECT0) | 1 << WDT_IRQ, VIC_INT_SELECT0);
 	writel(1 << WDT_IRQ, VIC_INT_ENSET0);
 	writel(3, VIC_MASTEREN);
 	local_fiq_enable();
+}
+
+/* Called twice: as soon as the registers are mapped, and again after the
+ * interrupt controller was set up. */
+void __init rib_watchdog_early(void)
+{
+	set_fiq_handler(&rib_fiq_start, &rib_fiq_end - &rib_fiq_start);
+	rib_watchdog_wake();
 }
 
 static void wag(unsigned long unused);

@@ -93,13 +93,3 @@ int rib_clock_from_modem(void)
 	rtc_class_close(rtc);
 	return rc;
 }
-
-/* Sleep is not there yet. 0 means: the slow clock cannot be read. */
-int64_t msm_timer_get_sclk_time(int64_t *period)
-{
-	return 0;
-}
-
-void msm_pm_set_max_sleep_time(int64_t ns)
-{
-}
