@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Let gralloc count who uses a part of the screen memory.
+
+Android 8 copies a new handle and frees the original at once. Without counting
+the copies all three pictures land in the same part of the screen memory, the
+kernel sees no change and shows none of them.
+
+count-screen-buffers MAPPER.CPP GPU.CPP"""
+import sys
+
+
+def edit(name, changes, tail=''):
+    text = open(name).read()
+    for old, new in changes:
+        if text.count(old) != 1:
+            sys.exit(f'{name}: {text.count(old)} times: {old!r}')
+        text = text.replace(old, new)
+    open(name, 'w').write(text + tail)
+
+
+declare = 'void rib_screen_use(gralloc_module_t const*, private_handle_t const*, int);\n'
+screen = 'hnd->flags & private_handle_t::PRIV_FLAGS_FRAMEBUFFER'
+register = '        // Reset the genlock private fd flag'
+unregister = '    if (hnd->pid != getpid()) {\n        if (hnd->base != 0) {\n'
+allocate = 'int gpu_context_t::gralloc_alloc_framebuffer_locked('
+
+edit(sys.argv[1], [
+    ('#include "gralloc_priv.h"\n', '#include "gralloc_priv.h"\n#include "fb_priv.h"\n'),
+    ('int gralloc_register_buffer(', declare + 'int gralloc_register_buffer('),
+    (register, f'        if (own && ({screen}))\n            rib_screen_use(module, hnd, 1);\n' + register),
+    (unregister, unregister + f'            if ({screen})\n                rib_screen_use(module, hnd, -1);\n'),
+], '''
+/* Other processes have no mapping of the screen memory, their base is 0. */
+void rib_screen_use(gralloc_module_t const* module, private_handle_t const* hnd, int change)
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static int users[32];
+    private_module_t* m = (private_module_t*)module;
+    if (!m->framebuffer || !hnd->base)
+        return;
+    unsigned i = (hnd->base - m->framebuffer->base) / (m->finfo.line_length * m->info.yres);
+    if (i >= 32)
+        return;
+    pthread_mutex_lock(&lock);
+    users[i] += change;
+    if (users[i] > 0)
+        m->bufferMask |= 1u << i;
+    else
+        m->bufferMask &= ~(1u << i);
+    pthread_mutex_unlock(&lock);
+}
+''')
+edit(sys.argv[2], [
+    (allocate, declare + allocate),
+    ('            m->bufferMask |= (1LU<<i);\n', ''),
+    ('    hnd->base = vaddr;\n', '    hnd->base = vaddr;\n    rib_screen_use(&m->base, hnd, 1);\n'),
+    ('        m->bufferMask &= ~(1<<index);\n', '        rib_screen_use(&m->base, hnd, -1);\n'),
+])

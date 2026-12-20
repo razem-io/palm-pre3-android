@@ -21,6 +21,7 @@ s/^    if (hnd->pid != getpid()) {\$/    const bool own = hnd->pid == getpid(); 
 s/^        hnd->base = 0;\$/        if (!own || !(hnd->flags \& private_handle_t::PRIV_FLAGS_FRAMEBUFFER)) hnd->base = 0;/
 }" $s/mapper.cpp > "$d/mapper.cpp"
 test "$(grep -c "if (own)\|(!own ||" "$d/mapper.cpp")" = 2
+tools/rib81/count-screen-buffers "$d/mapper.cpp" "$d/gpu.cpp"
 cat > "$i/comptype.h" <<'H'
 namespace qdutils {
 enum { COMPOSITION_TYPE_GPU = 0, COMPOSITION_TYPE_MDP = 1 };
