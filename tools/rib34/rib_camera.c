@@ -1,9 +1,16 @@
 /*
- * Front camera of the Pre 3: an OV7739 that delivers finished 640x480 YUV
- * pictures over one MIPI lane. The image processor of the chip (VFE 3.1) only
- * writes them to memory, so none of Qualcomm's camera software is needed.
- * /dev/rib-camera: opening it starts the camera, every read gives the newest
- * picture (640x480, two bytes per pixel), closing it switches all of it off.
+ * Both cameras of the Pre 3. The image processor of the chip (VFE 3.1) only
+ * writes their pictures to memory, so none of Qualcomm's camera software is
+ * needed. Opening a device starts its camera, every read gives the newest
+ * picture, closing it switches all of it off. Only one of them can be open.
+ *
+ * /dev/rib-camera: at the front, an OV7739 that delivers finished pictures
+ * (640x480, two bytes per pixel).
+ * /dev/rib-camera-rear: at the back, an MT9P013. It only counts
+ * light: 1296x972, one byte per pixel behind a red, green or blue filter.
+ * Exposure and focus are up to the program, see rib_camera_ioctl.
+ * /dev/rib-camera-large: one picture of it with all 2608x1960 pixels, taken
+ * with the exposure and focus used last.
  *
  * Power sequence, sensor settings and register values are those of webOS.
  *
@@ -19,6 +26,7 @@
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/memblock.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -38,6 +46,9 @@ struct reg_addr_val_pair_struct {
 	u16 reg_addr;
 	u8 reg_val;
 };
+struct word_setting {
+	u16 reg, value;
+};
 #include "rib_camera_regs.h"
 
 #define PIN_MCLK	15
@@ -47,10 +58,21 @@ struct reg_addr_val_pair_struct {
 #define PIN_RESET	127	/* low: in reset */
 #define PIN_SELECT	107	/* low: front camera */
 
-#define LINE		(640 * 2)
-#define LINES		480
-#define FRAME		(LINE * LINES)
+#define REAR_WIDTH	1296
+#define REAR_LINES	972
+#define LARGE_WIDTH	2608
+#define LARGE_LINES	1960
 #define BUFFERS		4
+#define SPACE		(REAR_WIDTH * REAR_LINES)	/* for each of them */
+#define SKIP		3	/* pictures until the exposure is right */
+
+#define REAR_CHIP	0x36
+#define LENS_CHIP	0x45
+
+/* For /dev/rib-camera-rear: lines of light for each picture (up to 1050) in the
+ * lower half, gain as in register 305e (8 to 511) in the upper one; and the place of the lens from 0 (close) to 30 (far away). */
+#define RIB_CAMERA_EXPOSURE	_IOW('r', 1, u32)
+#define RIB_CAMERA_FOCUS	_IOW('r', 2, u32)
 
 /* image processor */
 #define V_RESET		0x004
@@ -123,12 +145,29 @@ static struct {
 	int slot[2], ready, reading;
 	unsigned free;			/* one bit for each buffer */
 	unsigned frames, dropped, errors, csi_errors;
-	bool open, reset_done;
-} cam;
+	bool open, reset_done, rear, large;
+	unsigned line, lines, frame;	/* bytes, number, bytes */
+	int lens_far, lens_close;
+	unsigned light, gain, step;	/* used last */
+} cam = { .light = 634, .gain = 32, .step = 30 };
+
+/* The large picture needs one piece of memory, which only exists at the start. */
+static phys_addr_t rib_camera_memory;
+
+void __init rib_camera_reserve(void)
+{
+	BUILD_BUG_ON(BUFFERS * SPACE > LARGE_WIDTH * LARGE_LINES);
+	rib_camera_memory = memblock_alloc(LARGE_WIDTH * LARGE_LINES, PAGE_SIZE);
+}
 
 /* Coloured bars made by the sensor, to test the camera in the dark. */
 static bool pattern;
 module_param(pattern, bool, 0600);
+
+static int buffers(void)
+{
+	return cam.large ? 1 : BUFFERS;
+}
 
 static void v_w(u32 value, int reg)
 {
@@ -137,7 +176,7 @@ static void v_w(u32 value, int reg)
 
 static void to_hardware(int b)
 {
-	cam.dma[b] = dma_map_single(&cam.pdev->dev, cam.mem + b * FRAME, FRAME,
+	cam.dma[b] = dma_map_single(&cam.pdev->dev, cam.mem + b * SPACE, cam.frame,
 				    DMA_FROM_DEVICE);
 }
 
@@ -165,7 +204,14 @@ static irqreturn_t vfe_irq(int irq, void *unused)
 	}
 	if (s1 & 0x3fffff)
 		cam.errors++;
-	if (s0 & DONE0) {
+	if (s0 & DONE0 && cam.large) {
+		/* Stop in the pause before the next one, it has the same place. */
+		if (++cam.frames == SKIP) {
+			v_w(2, V_CAMIF_CMD);
+			cam.ready = 0;
+			wake_up(&cam.wait);
+		}
+	} else if (s0 & DONE0) {
 		/* The bit shows the half being filled now. */
 		int half = readl(cam.vfe + V_PINGPONG) & 1 ? 0 : 1, next;
 
@@ -203,6 +249,97 @@ static int sensor(u16 reg, u8 *value, bool write)
 	return rc == n ? 0 : rc < 0 ? rc : -EIO;
 }
 
+static int word(u16 reg, u16 *value, bool write)
+{
+	u8 b[4] = { reg >> 8, reg, *value >> 8, *value };
+	struct i2c_msg m[2] = {
+		{ .addr = REAR_CHIP, .len = write ? 4 : 2, .buf = b },
+		{ .addr = REAR_CHIP, .flags = I2C_M_RD, .len = 2, .buf = b + 2 },
+	};
+	int n = write ? 1 : 2, rc = i2c_transfer(cam.bus, m, n);
+
+	if (rc != n)
+		return rc < 0 ? rc : -EIO;
+	*value = b[2] << 8 | b[3];
+	return 0;
+}
+
+static int words(const struct word_setting *s, int n)
+{
+	int i, rc = 0;
+
+	for (i = 0; !rc && i < n; i++) {
+		u16 value = s[i].value;
+
+		rc = word(s[i].reg, &value, true);
+		if (rc)
+			pr_err("rib-camera: setting %04x: %d\n", s[i].reg, rc);
+	}
+	return rc;
+}
+
+static int lens(u8 reg, int value)
+{
+	u8 b[2] = { reg, value };
+	struct i2c_msg m = { .addr = LENS_CHIP, .len = 2, .buf = b };
+	int rc = i2c_transfer(cam.bus, &m, 1);
+
+	return rc == 1 ? 0 : rc < 0 ? rc : -EIO;
+}
+
+static int lens_read(u8 reg)
+{
+	u8 b[2];
+	struct i2c_msg m[2] = {
+		{ .addr = LENS_CHIP, .len = 1, .buf = &reg },
+		{ .addr = LENS_CHIP, .flags = I2C_M_RD, .len = 2, .buf = b },
+	};
+	int rc = i2c_transfer(cam.bus, m, 2);
+
+	return rc == 2 ? b[0] << 8 | b[1] : rc < 0 ? rc : -EIO;
+}
+
+/* step: 0 (close) to 30 (far away), ms: how long the way may take */
+static int focus(unsigned step, int ms)
+{
+	int at, rc;
+
+	if (step > 30 || cam.lens_far <= cam.lens_close)
+		return -EINVAL;
+	at = min(cam.lens_close +
+		 (cam.lens_far - cam.lens_close) * (int)step / 30, 1023);
+	rc = lens(0x01, 0x34 | 0x10);
+	if (!rc)
+		rc = lens(0x05, at >> 8);
+	if (!rc)
+		rc = lens(0x06, at & 0xff);
+	if (!rc)
+		rc = lens(0x0b, ms);
+	if (!rc)
+		rc = lens(0x07, 0x44 | 0x01);
+	if (!rc)
+		cam.step = step;
+	return rc;
+}
+
+static int exposure(unsigned lines, unsigned gain)
+{
+	const struct word_setting s[] = {
+		{ 0x0104, 0x0100 },	/* both with the same picture */
+		{ 0x305e, 0x1000 | gain },
+		/* Small pictures add up two pixels each, so the large one needs
+		 * twice the time. Its lines last 38.9 instead of 31.5 us. */
+		{ 0x3012, cam.large ? max(lines * 1622 / 1000, 1u) : lines },
+		{ 0x0104, 0 },
+	};
+
+	if (!lines || lines > 1050 || gain < 8 || gain > 0x1ff)
+		return -EINVAL;
+	cam.light = lines;
+	cam.gain = gain;
+	return words(s, ARRAY_SIZE(s));
+}
+
 static void pins(bool on)
 {
 	static const u8 pin[] = { PIN_REAR_DOWN, PIN_DOWN, PIN_REAR_RESET,
@@ -223,6 +360,9 @@ static void power_off(void)
 {
 	int i;
 
+	if (cam.rear)
+		gpio_set_value(PIN_REAR_RESET, 0);
+	gpio_set_value(PIN_REAR_DOWN, 1);
 	gpio_set_value(PIN_DOWN, 1);
 	for (i = CLOCKS - 1; i >= 0; i--)
 		if (cam.clocks[i]) {
@@ -282,11 +422,16 @@ static int power_on(void)
 	gpio_set_value(PIN_REAR_DOWN, 1);
 	gpio_set_value(PIN_DOWN, 1);
 	gpio_set_value(PIN_RESET, 0);
-	gpio_set_value(PIN_SELECT, 0);
+	gpio_set_value(PIN_SELECT, cam.rear);
 	pins(true);
 	msleep(8);
-	gpio_set_value(PIN_DOWN, 0);
-	gpio_set_value(PIN_RESET, 1);
+	if (cam.rear) {
+		gpio_set_value(PIN_REAR_DOWN, 0);
+		gpio_set_value(PIN_REAR_RESET, 1);
+	} else {
+		gpio_set_value(PIN_DOWN, 0);
+		gpio_set_value(PIN_RESET, 1);
+	}
 	msleep(1);
 	for (i = 0; i < CLOCKS; i++) {
 		struct clk *c = clk_get(NULL, clock_names[i]);
@@ -307,6 +452,12 @@ static int power_on(void)
 	}
 	gpio_tlmm_config(GPIO_CFG(PIN_MCLK, 1, GPIO_CFG_OUTPUT,
 		GPIO_CFG_PULL_DOWN, GPIO_CFG_4MA), GPIO_CFG_ENABLE);
+	if (cam.rear) {
+		msleep(5);
+		gpio_set_value(PIN_REAR_RESET, 0);
+		msleep(2);
+		gpio_set_value(PIN_REAR_RESET, 1);
+	}
 	msleep(25);
 	return 0;
 }
@@ -318,7 +469,9 @@ static void csi_start(void)
 	/* 8 bits, errors corrected, kind of data read from the packets */
 	writel(0x200000 | 0x40000 | 0x20000, cam.csi + C_PROTOCOL);
 	writel(1 << 22 | 1 << 21 | 1 << 20 | 1 << 7, cam.csi + C_CALIBRATION);
-	writel(7 << 24 | 0xf << 16 | 1 << 4 | 1 << 3, cam.csi + C_D0_2);
+	/* How long the lane settles depends on its speed. */
+	writel((cam.rear ? 26 : 7) << 24 | 0xf << 16 | 1 << 4 | 1 << 3,
+	       cam.csi + C_D0_2);
 	writel(0xf << 24 | 1 << 2, cam.csi + C_CLOCK);
 	writel(0, cam.csi + C_D0);
 	writel(1 << 9 | 1 << 8, cam.csi + C_D1);
@@ -361,14 +514,14 @@ static int vfe_start(void)
 	v_w(cam.dma[cam.slot[0]], V_WM_PING);
 	v_w(cam.dma[cam.slot[1]], V_WM_PONG);
 	v_w(0x38f, V_WM_UB);
-	v_w((LINE / 16 - 1) << 16 | (LINES - 1), V_WM_SIZE);
-	v_w((LINE / 8) << 16 | (LINES - 1) << 4 | 2, V_WM_BUFFER);
+	v_w((cam.line / 16 - 1) << 16 | (cam.lines - 1), V_WM_SIZE);
+	v_w((cam.line / 8) << 16 | (cam.lines - 1) << 4 | 2, V_WM_BUFFER);
 	v_w(1, V_WM_CFG);
 	v_w(0x400, V_CAMIF);
 	v_w(0, V_CAMIF + 4);
-	v_w(LINES << 16 | LINE, V_CAMIF + 8);
-	v_w(LINE - 1, V_CAMIF + 12);
-	v_w(LINES - 1, V_CAMIF + 16);
+	v_w(cam.lines << 16 | cam.line, V_CAMIF + 8);
+	v_w(cam.line - 1, V_CAMIF + 12);
+	v_w(cam.lines - 1, V_CAMIF + 16);
 	v_w(~0, V_CAMIF + 20);
 	v_w(0, V_CAMIF + 24);
 	v_w(0x3fff3fff, V_CAMIF + 28);
@@ -439,10 +592,99 @@ static int sensor_start(void)
 	return rc;
 }
 
+/*
+ * Palm's settings, but with 8 instead of 10 bits. The receiver takes these only
+ * over one lane, with two it never sees a picture. One is fast enough if the
+ * lines of the large picture last longer (4600 instead of 3854).
+ */
+static int rear_start(void)
+{
+	static const struct word_setting first[] = {
+		{ 0x301a, 0x0018 }, { 0x3064, 0x0805 }, { 0x31ae, 0x0201 },
+		{ 0x0112, 0x0808 }, { 0x0104, 0x0100 }, { 0x309e, 0x5d00 },
+		{ 0x3094, 0x5056 }, { 0x31e0, 0x0081 }, { 0x3088, 0x6fff },
+		{ 0x3086, 0x2468 }, { 0x316c, 0xa4f0 }, { 0x0104, 0 },
+	}, clocks[] = {
+		{ 0x0300, 5 }, { 0x0302, 1 }, { 0x0304, 3 }, { 0x0306, 0x44 },
+		{ 0x0308, 8 }, { 0x030a, 1 },
+	}, size[] = {
+		{ 0x0104, 0x0100 }, { 0x3004, 8 }, { 0x3008, 2597 },
+		{ 0x3002, 8 }, { 0x3006, 1949 }, { 0x3040, 0x14c3 },
+		{ 0x0404, 0x10 }, { 0x034c, REAR_WIDTH }, { 0x034e, REAR_LINES },
+		{ 0x300c, 3430 }, { 0x300a, 1055 }, { 0x3012, 800 },
+		{ 0x3014, 1794 }, { 0x3010, 0x15c }, { 0x0104, 0 },
+	}, large_clocks[] = {
+		{ 0x0300, 5 }, { 0x0302, 1 }, { 0x0304, 3 }, { 0x0306, 0x4a },
+		{ 0x0308, 8 }, { 0x030a, 1 },
+	}, large_size[] = {
+		{ 0x0104, 0x0100 }, { 0x3004, 0 }, { 0x3008, 2607 },
+		{ 0x3002, 0 }, { 0x3006, 1959 }, { 0x3040, 0x0041 },
+		{ 0x0404, 0x10 }, { 0x034c, LARGE_WIDTH }, { 0x034e, LARGE_LINES },
+		{ 0x300c, 4600 }, { 0x300a, 2046 }, { 0x3012, 800 },
+		{ 0x3014, 882 }, { 0x3010, 0x9c }, { 0x0104, 0 },
+	}, bars[] = {
+		{ 0x3044, 0x0144 }, { 0x30ca, 5 }, { 0x30d4, 0x1020 },
+		{ 0x31e0, 2 }, { 0x3180, 0x11ff }, { 0x301e, 0 },
+		{ 0x3780, 0 }, { 0x3070, 2 },
+	}, on[] = {
+		{ 0x301a, 0x001e },
+	};
+	u16 id = 0, kind = 0;
+	int rc = word(0x0000, &id, false);
+
+	if (rc || id != 0x2803) {
+		pr_err("rib-camera: sensor %04x: %d\n", id, rc);
+		return rc ? rc : -ENODEV;
+	}
+	/* The MT9P015 says the same, only this place tells them apart. */
+	rc = word(0x301a, &kind, false);
+	kind |= 0x20;
+	if (!rc)
+		rc = word(0x301a, &kind, true);
+	if (!rc)
+		rc = word(0x31fa, &kind, false);
+	if (rc)
+		return rc;
+	pr_info("rib-camera: MT9P01%d\n", kind & 0xe00 ? 5 : 3);
+	rc = words(first, ARRAY_SIZE(first));
+	if (rc)
+		return rc;
+	msleep(20);
+	cam.lens_far = cam.lens_close = 0;
+	if (!lens(0x01, 0x34) && !lens(0x07, 0x44) && !lens(0x0a, 0xff) &&
+	    !lens(0x16, 0x15)) {
+		cam.lens_far = lens_read(0x12);
+		cam.lens_close = lens_read(0x14);
+	}
+	pr_info("rib-camera: lens from %d to %d\n", cam.lens_close, cam.lens_far);
+	/* Without it only the sharpness is missing. */
+	if (focus(cam.step, 140))
+		pr_err("rib-camera: the lens does not move\n");
+	csi_start();
+	msleep(1);
+	rc = words(cam.large ? large_clocks : clocks, ARRAY_SIZE(clocks));
+	msleep(1);
+	if (!rc)
+		rc = words(cam.large ? large_size : size, ARRAY_SIZE(size));
+	/* The lens is darker at the edges. */
+	if (!rc)
+		rc = words(rear_shading, ARRAY_SIZE(rear_shading));
+	if (!rc && pattern)
+		rc = words(bars, ARRAY_SIZE(bars));
+	if (!rc)
+		rc = exposure(cam.light, cam.gain);
+	if (!rc)
+		rc = words(on, ARRAY_SIZE(on));
+	return rc;
+}
+
 static void stop(void)
 {
+	u16 off = 0x0018;
 	int i;
 
+	if (cam.rear)
+		word(0x301a, &off, true);
 	vfe_stop();
 	for (i = 0; i < 4; i++)
 		writel(0, cam.csi + C_D0_2 + i * 4);
@@ -450,11 +692,13 @@ static void stop(void)
 	msleep(10);
 	free_irq(INT_VFE, &cam);
 	free_irq(INT_CSI, &cam);
-	for (i = 0; i < BUFFERS; i++)
+	for (i = 0; i < buffers(); i++)
 		if (i != cam.reading)
-			dma_unmap_single(&cam.pdev->dev, cam.dma[i], FRAME,
+			dma_unmap_single(&cam.pdev->dev, cam.dma[i], cam.frame,
 					 DMA_FROM_DEVICE);
 }
+
+static struct miscdevice rib_camera_rear_dev, rib_camera_large_dev;
 
 static int rib_camera_open(struct inode *inode, struct file *file)
 {
@@ -464,6 +708,11 @@ static int rib_camera_open(struct inode *inode, struct file *file)
 	rc = cam.open ? -EBUSY : 0;
 	if (rc)
 		goto out;
+	cam.large = iminor(inode) == rib_camera_large_dev.minor;
+	cam.rear = cam.large || iminor(inode) == rib_camera_rear_dev.minor;
+	cam.line = cam.large ? LARGE_WIDTH : cam.rear ? REAR_WIDTH : 640 * 2;
+	cam.lines = cam.large ? LARGE_LINES : cam.rear ? REAR_LINES : 480;
+	cam.frame = cam.line * cam.lines;
 	rc = power_on();
 	if (rc)
 		goto off;
@@ -472,7 +721,9 @@ static int rib_camera_open(struct inode *inode, struct file *file)
 	cam.slot[1] = 1;
 	cam.free = 1 << 2 | 1 << 3;
 	cam.ready = cam.reading = -1;
-	for (i = 0; i < BUFFERS; i++)
+	if (cam.large)
+		cam.slot[1] = 0;
+	for (i = 0; i < buffers(); i++)
 		to_hardware(i);
 	rc = request_irq(INT_VFE, vfe_irq, IRQF_TRIGGER_RISING, "vfe", &cam);
 	if (rc)
@@ -484,7 +735,7 @@ static int rib_camera_open(struct inode *inode, struct file *file)
 	}
 	rc = vfe_start();
 	if (!rc)
-		rc = sensor_start();
+		rc = cam.rear ? rear_start() : sensor_start();
 	if (rc) {
 		stop();
 		goto off;
@@ -492,8 +743,8 @@ static int rib_camera_open(struct inode *inode, struct file *file)
 	cam.open = true;
 	goto out;
 unmap:
-	for (i = 0; i < BUFFERS; i++)
-		dma_unmap_single(&cam.pdev->dev, cam.dma[i], FRAME,
+	for (i = 0; i < buffers(); i++)
+		dma_unmap_single(&cam.pdev->dev, cam.dma[i], cam.frame,
 				 DMA_FROM_DEVICE);
 off:
 	power_off();
@@ -509,7 +760,7 @@ static ssize_t rib_camera_read(struct file *file, char __user *to, size_t n,
 	long rc;
 	int b;
 
-	if (n < FRAME)
+	if (n < cam.frame)
 		return -EINVAL;
 	if (mutex_lock_interruptible(&cam.lock))
 		return -ERESTARTSYS;
@@ -529,8 +780,8 @@ static ssize_t rib_camera_read(struct file *file, char __user *to, size_t n,
 	b = cam.reading = cam.ready;
 	cam.ready = -1;
 	spin_unlock_irqrestore(&cam.irq_lock, flags);
-	dma_unmap_single(&cam.pdev->dev, cam.dma[b], FRAME, DMA_FROM_DEVICE);
-	rc = copy_to_user(to, cam.mem + b * FRAME, FRAME) ? -EFAULT : FRAME;
+	dma_unmap_single(&cam.pdev->dev, cam.dma[b], cam.frame, DMA_FROM_DEVICE);
+	rc = copy_to_user(to, cam.mem + b * SPACE, cam.frame) ? -EFAULT : cam.frame;
 	to_hardware(b);
 	spin_lock_irqsave(&cam.irq_lock, flags);
 	cam.reading = -1;
@@ -554,17 +805,48 @@ static int rib_camera_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
+static long rib_camera_ioctl(struct file *file, unsigned cmd, unsigned long arg)
+{
+	u32 value;
+	long rc = -ENOTTY;
+
+	if (!cam.rear)
+		return rc;
+	if (get_user(value, (u32 __user *)arg))
+		return -EFAULT;
+	mutex_lock(&cam.lock);
+	if (cmd == RIB_CAMERA_EXPOSURE)
+		rc = exposure(value & 0xffff, value >> 16);
+	else if (cmd == RIB_CAMERA_FOCUS)
+		rc = focus(value, 15);
+	mutex_unlock(&cam.lock);
+	return rc;
+}
+
 static const struct file_operations rib_camera_fops = {
 	.owner		= THIS_MODULE,
 	.open		= rib_camera_open,
 	.read		= rib_camera_read,
 	.release	= rib_camera_release,
+	.unlocked_ioctl	= rib_camera_ioctl,
 	.llseek		= no_llseek,
 };
 
 static struct miscdevice rib_camera_dev = {
 	.minor	= MISC_DYNAMIC_MINOR,
 	.name	= "rib-camera",
+	.fops	= &rib_camera_fops,
+};
+
+static struct miscdevice rib_camera_rear_dev = {
+	.minor	= MISC_DYNAMIC_MINOR,
+	.name	= "rib-camera-rear",
+	.fops	= &rib_camera_fops,
+};
+
+static struct miscdevice rib_camera_large_dev = {
+	.minor	= MISC_DYNAMIC_MINOR,
+	.name	= "rib-camera-large",
 	.fops	= &rib_camera_fops,
 };
 
@@ -603,16 +885,18 @@ static int __init rib_camera_init(void)
 	if (IS_ERR(cam.pdev))
 		return PTR_ERR(cam.pdev);
 	cam.pdev->dev.coherent_dma_mask = DMA_BIT_MASK(32);
-	/* Later there is no such piece of memory any more. */
-	cam.mem = alloc_pages_exact(BUFFERS * FRAME, GFP_KERNEL);
+	cam.mem = phys_to_virt(rib_camera_memory);
 	cam.bus = i2c_get_adapter(2);
 	cam.vfe = ioremap(0xa6000000, 0x1000);
 	cam.csi = ioremap(0xa6100000, 0x400);
-	if (!cam.mem || !cam.bus || !cam.vfe || !cam.csi) {
-		pr_err("rib-camera: not available (%d %d %d)\n", !!cam.mem,
-		       !!cam.bus, !!cam.vfe);
+	if (!cam.bus || !cam.vfe || !cam.csi) {
+		pr_err("rib-camera: not available (%d %d)\n", !!cam.bus,
+		       !!cam.vfe);
 		return -ENODEV;
 	}
-	return misc_register(&rib_camera_dev);
+	i = misc_register(&rib_camera_dev);
+	if (!i)
+		i = misc_register(&rib_camera_rear_dev);
+	return i ? i : misc_register(&rib_camera_large_dev);
 }
 late_initcall(rib_camera_init);

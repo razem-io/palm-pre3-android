@@ -23,6 +23,7 @@ palm drivers/input/touchscreen/cy8ctma300.c
 palm include/linux/cy8ctma300.h
 palm include/linux/hsuart.h
 palm drivers/media/video/msm/ov7739.c
+palm drivers/media/video/msm/mt9p013_reg.c
 palm arch/arm/mach-msm/scorpion_arch_init.S
 if [[ $base = kernel34n ]]; then
     mkdir -p "$out/flo"

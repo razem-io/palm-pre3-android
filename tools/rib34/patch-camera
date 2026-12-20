@@ -1,11 +1,14 @@
 #!/bin/bash
-# Inside the 3.4 tree: front camera of the Pre 3 (see rib_camera.c).
+# Inside the 3.4 tree: cameras of the Pre 3 (see rib_camera.c).
 set -euo pipefail
 d=arch/arm/mach-msm
 cmp -s /rib34/rib_camera.c $d/rib_camera.c || cp /rib34/rib_camera.c $d/
-# The settings of the sensor are in Palm's driver.
+# The settings of the sensors are in Palm's drivers.
 sed -n '/^struct reg_addr_val_pair_struct ov7739_init_settings_array/,/^};/p' /out/palm/ov7739.c | sed '1s/^/static const /' > /rib_camera_regs.h
 [ "$(grep -c '{0x' /rib_camera_regs.h)" -gt 100 ]
+sed -n '/^struct mt9p013_i2c_reg_conf const mt9p013_lc_tbl/,/^};/p' /out/palm/mt9p013_reg.c | sed '1s/.*/static const struct word_setting rear_shading[] = {/' > /rear.h
+[ "$(grep -c '{0x3' /rear.h)" = 103 ]
+cat /rear.h >> /rib_camera_regs.h
 cmp -s /rib_camera_regs.h $d/rib_camera_regs.h || cp /rib_camera_regs.h $d/
 grep -q rib_camera $d/Makefile || echo 'obj-$(CONFIG_MACH_RIB) += rib_camera.o' >> $d/Makefile
 # Both supplies have another voltage here than in Qualcomm's own phone.

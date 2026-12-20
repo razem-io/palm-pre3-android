@@ -615,10 +615,13 @@ static struct reserve_info rib_reserve_info __initdata = {
 	.paddr_to_memtype = rib_paddr_to_memtype,
 };
 
+void rib_camera_reserve(void);
+
 static void __init rib_reserve(void)
 {
 	reserve_info = &rib_reserve_info;
 	msm_reserve();
+	rib_camera_reserve();
 }
 
 static void __init rib_map_io(void)
