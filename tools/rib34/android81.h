@@ -106,7 +106,7 @@ static int prepare81(int fd){
     line(fd,s);
     if(send){
         memcpy(size,head,8);
-        unlink(STORE81"/system.sha");unlink(STORE81"/system");unlink(SYSTEM81);
+        unlink(STORE81"/system");
         if((bad=receive_body(fd,STORE81"/system",strtoul(size,NULL,16),head+8)))return 10+bad;
         /* Read it back from the storage, not from memory. */
         sync();
@@ -116,6 +116,8 @@ static int prepare81(int fd){
         sha_fd(f,0,lseek(f,0,SEEK_END),hex);
         close(f);
         if(strncmp(hex,head+8,64))return 6;
+        /* Until here a failed transfer leaves the installed system alone. */
+        unlink(STORE81"/system.sha");
         command("alive 600");	/* this takes minutes */
         if(unpack())return 40;
         command("alive 300");
