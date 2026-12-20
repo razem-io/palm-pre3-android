@@ -17,5 +17,23 @@ die "clock" unless $a == 1;
 ' $f
 fi
 sed -n '/^static int _pc_clk_set_min_rate/,/^}/p' $f | grep -q 'rib:'
-# 3.4.113 lists 600 MHz with the settings of 768 MHz but a lower voltage.
-sed -i '/^\t{ 1, 600000, PLL_1, *2, 0, *153600000, 975, VDD_RAW(975) },$/d' arch/arm/mach-msm/acpuclock-7x30.c
+# The processor clocks and voltages as Palm set them for this phone. Linux 3.4
+# takes PLL 1 for 460 MHz, here it runs at 768 MHz and needs more voltage.
+f=arch/arm/mach-msm/acpuclock-7x30.c
+perl -0pi -e '
+$a = s/(static struct pll pll2_tbl\[\] = \{\n).*?\n\};/$1	{  42, 0, 1, 0 }, \/*  806 MHz *\/
+	{  53, 1, 3, 0 }, \/* 1024 MHz *\/
+	{ 125, 0, 1, 1 }, \/* 1200 MHz *\/
+	{  73, 0, 1, 0 }, \/* 1401 MHz *\/
+};/s;
+$b = s/(\t\{ 1, 368640, PLL_3,[^\n]*\n).*?\n\t\{ 0 \}\n/$1	\/* AXI has MSMC1 implications. See above. *\/
+	{ 1, 768000, PLL_1,    2, 0,  153600000, 1050, VDD_RAW(1050) },
+	{ 1, 806400,  PLL_2, 3, 0, UINT_MAX, 1100, VDD_RAW(1100), &pll2_tbl[0]},
+	{ 1, 1024000, PLL_2, 3, 0, UINT_MAX, 1200, VDD_RAW(1200), &pll2_tbl[1]},
+	{ 1, 1200000, PLL_2, 3, 0, UINT_MAX, 1200, VDD_RAW(1200), &pll2_tbl[2]},
+	{ 1, 1401600, PLL_2, 3, 0, UINT_MAX, 1250, VDD_RAW(1250), &pll2_tbl[3]},
+	{ 0 }
+/s;
+die "frequencies" unless $a == 1 && $b == 1;
+' $f
+test "$(grep -c '^	{ [01], .*VDD_RAW' $f)" = 12
