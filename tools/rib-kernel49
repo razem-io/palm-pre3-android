@@ -78,9 +78,9 @@ cd /old/arch/arm/mach-msm
 mkdir -p /new/compat/{mach,linux,asm}
 cp scorpion_arch_init.S smd.c smd_debug.c smd_private.[ch] smd_pkt.c smd_tty.c smd_qmi.c smd_nmea.c smd_rpcrouter.[ch] smd_rpcrouter_{clients,device,servers,xdr}.c \
     rpcrouter_smd_xprt.c smem_log.c remote_spinlock.c modem_notifier.[ch] rpc_server_time_remote.[ch] rpc_server_dog_keepalive.c rpc_dog_keepalive.c \
-    smd_rpc_sym.[ch] dal.c dal_axi.c /old/drivers/rtc/rtc-msm.c /old/drivers/i2c/busses/i2c-msm.c /new/
+    smd_rpc_sym.[ch] dal.c dal_axi.c /old/drivers/net/ethernet/msm/msm_rmnet.c /old/drivers/rtc/rtc-msm.c /old/drivers/i2c/busses/i2c-msm.c /new/
 cp include/mach/{msm_smd,msm_smsm,msm_rpcrouter,remote_spinlock,smem_log,subsystem_notif,msm_ipc_logging,peripheral-loader,dal,dal_axi}.h /new/compat/mach/
-cp /old/include/linux/{msm_rpcrouter,msm_smd_pkt,remote_spinlock,rtc-msm}.h /new/compat/linux/
+cp /old/include/linux/{msm_rmnet,msm_rpcrouter,msm_smd_pkt,remote_spinlock,rtc-msm}.h /new/compat/linux/
 cp /old/arch/arm/include/asm/remote_spinlock.h /new/compat/asm/'
 git -C sources/kernel316 show "$(lock kernel316):drivers/gpio/gpio-msm-v1.c" > "$out/from316/gpio-msm-v1.c"
 # The settings of the sensors are in Palm's drivers, the 3.4 port collects them.

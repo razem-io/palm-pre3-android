@@ -9,5 +9,6 @@ obj-y += smd_rpcrouter_servers.o smd_rpcrouter_xdr.o rpcrouter_smd_xprt.o
 obj-y += rpc_server_dog_keepalive.o rpc_server_time_remote.o rpc_dog_keepalive.o
 obj-y += dal.o dal_axi.o smd_rpc_sym.o rib_smd.o i2c-msm.o rtc-msm.o
 obj-y += rib_sleep.o rib_resume.o scorpion_arch_init.o
+obj-$(CONFIG_NET) += msm_rmnet.o
 obj-$(CONFIG_POWER_SUPPLY) += rib_power.o
 obj-$(CONFIG_MMC_MSM) += rib_wifi.o

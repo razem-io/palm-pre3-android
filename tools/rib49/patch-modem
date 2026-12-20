@@ -16,6 +16,13 @@ $b = s/tty_register_device\(smd_tty_driver, idx, 0\);/tty_port_init(&smd_ports[i
 $c = s/\nstatic struct smd_tty_info smd_tty\[MAX_SMD_TTYS\];/$&\nstatic struct tty_port smd_ports[MAX_SMD_TTYS];/;
 die "smd tty $a $b $c" unless "$a$b$c" eq "611";
 ' smd_tty.c
+# The network interfaces for mobile data.
+perl -0pi -e '
+$a = s/dev->trans_start = jiffies;/netif_trans_update(dev);/;
+$b = s/"rmnet%d", rmnet_setup/"rmnet%d", NET_NAME_ENUM, rmnet_setup/;
+$c = s/#include <mach\/msm_smd.h>/$&\n\n#define ARPHRD_RAWIP\t530\t\/* from 3.4, 4.9 has no number for it *\//;
+die "rmnet $a $b $c" unless "$a$b$c" eq "111";
+' msm_rmnet.c
 # Since 4.1 a supply is described apart from its state.
 perl -0pi -e '
 $a = s/p->type\b/p->desc->type/g;
