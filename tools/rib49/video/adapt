@@ -1,0 +1,40 @@
+#!/bin/bash
+# Changes to the display drivers of Linux 3.4 for 4.9. $1 is their directory.
+set -euo pipefail
+cd "$1"
+sed -i '/#include "\(mipi_dsi\|tvenc\|hdmi_msm\)\.h"/d' mdp.c msm_fb.c
+sed -i 's/file->f_dentry->d_inode->i_rdev/file_inode(file)->i_rdev/g' mdp4_overlay.c
+perl -0pi -e '
+$a = s/\t\.fb_rotate = NULL,[^\n]*\n//;
+$b = s/!list_empty\(\(const struct list_head \*\)\s*\(&\(mfd->timeline->obj\.active_list_head\)\)\)/sw_sync_timeline_waiting(mfd->timeline)/;
+# The file belongs to the program only after it has got the number.
+$c = s/\tsync_fence_install\(mfd->cur_rel_fence, mfd->cur_rel_fen_fd\);\n(\tret = copy_to_user.*?goto buf_sync_err_3;\n\t\}\n)/$1\tsync_fence_install(mfd->cur_rel_fence, mfd->cur_rel_fen_fd);\n/s;
+die "msm_fb $a $b $c" unless "$a$b$c" eq "111";
+' msm_fb.c
+# The modem of this phone has no clock of its own for the memory here.
+perl -0pi -e 's/if \(IS_ERR\(ebi1_clk\)\)\n\t\t\treturn PTR_ERR\(ebi1_clk\);\n\t\tclk_set_rate\(ebi1_clk, 65000000\);/if (IS_ERR(ebi1_clk))\n\t\t\tebi1_clk = NULL;/ == 1 or die "mddi memory clock"' mddi.c
+# I2C drivers sleep through dev_pm_ops now.
+perl -0pi -e '
+$a = s/\n(static struct i2c_driver \w+ = \{)/
+static int __maybe_unused lm3528_pm_suspend(struct device *dev)
+{
+	return lm3528_i2c_suspend(to_i2c_client(dev), PMSG_SUSPEND);
+}
+
+static int __maybe_unused lm3528_pm_resume(struct device *dev)
+{
+	return lm3528_i2c_resume(to_i2c_client(dev));
+}
+
+static SIMPLE_DEV_PM_OPS(lm3528_pm, lm3528_pm_suspend, lm3528_pm_resume);
+
+$1/;
+$b = s/\n\t\.suspend\s*=[^\n]*//;
+$c = s/\n\t\.resume\s*=[^\n]*//;
+$d = s/(\.driver\s*=\s*\{)/$1\n\t\t.pm = &lm3528_pm,/;
+die "lm3528 $a $b $c $d" unless "$a$b$c$d" eq "1111";
+' leds-lm3528.c
+# The pictures lie in memory the kernel does not map by itself.
+perl -0pi -e 's/fbram = __va\(fbram_phys\);/fbram = (void __force *)ioremap_wc(pdev->resource[0].start, fbram_size);/ == 1 or die "picture memory"' msm_fb.c
+sed -i 's/clk_set_max_rate(mddi_clk, clk_rate)/rib_mddi_max_rate(clk_rate)/' mddi.c
+grep -q rib_mddi_max_rate mddi.c

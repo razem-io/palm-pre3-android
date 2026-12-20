@@ -27,6 +27,13 @@ mkdir -p "$out/from316"
 for f in drivers/mmc/host/msm_sdcc.c drivers/mmc/host/msm_sdcc.h include/linux/platform_data/mmc-msm_sdcc.h; do
     git -C sources/kernel316 show "$(lock kernel316):$f" > "$out/from316/${f##*/}"
 done
+# The display drivers as the 3.4 port uses them (tools/rib-kernel34 n).
+mkdir -p "$out/from34/video"
+docker run --rm --network none -v rib-k34n:/old:ro -v "$out/from34/video:/new" webos-android:pre3 bash -ec '
+cd /old/drivers/video/msm
+cp mddi.c mddi_nt35560.c mddihost.c mddihosti.c mdp.c mdp4_overlay.c mdp4_overlay_mddi.c mdp4_util.c mdp_cursor.c \
+    mdp_dma.c mdp_dma_s.c mdp_dma_tv.c mdp_vsync.c msm_fb.c msm_fb_panel.c *.h ../../leds/leds-lm3528.c ../../../include/linux/i2c_lm3528_led.h /new/
+cp ../../../include/linux/msm_mdp.h /new/linux_msm_mdp.h'
 git -C sources/kernel316 show "$(lock kernel316):drivers/gpio/gpio-msm-v1.c" > "$out/from316/gpio-msm-v1.c"
 git -C sources/kernel34n show "$(lock kernel34n):drivers/i2c/busses/i2c-qup.c" > "$out/from34/i2c-qup.c"
 docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib49:/rib49:ro" -v "$PWD/tools/rib34:/rib34:ro" -v "$out:/out" webos-android:pre3 bash -ec '
@@ -36,6 +43,7 @@ mk() { make -j8 HOSTCFLAGS="-O2 -fcommon -w" "$@"; }
 bash /rib49/patch-mach
 bash /rib49/patch-mmc
 bash /rib49/patch-io
+bash /rib49/patch-video
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 mk allnoconfig > /out/config.log 2>&1 || { tail -20 /out/config.log; exit 1; }

@@ -11,6 +11,7 @@
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
+#include <linux/memblock.h>
 #include <linux/platform_device.h>
 #include <linux/pm.h>
 #include <linux/reboot.h>
@@ -95,6 +96,21 @@ static void __init rib_map_io(void)
 	rib_watchdog_early();
 }
 
+/* The pictures lie in the second bank, so that the first keeps its room for
+ * the kernel. */
+phys_addr_t rib_fb_start;
+
+static void __init rib_reserve(void)
+{
+	const phys_addr_t size = 0x480000;
+
+	rib_fb_start = memblock_find_in_range(0x40000000, RIB_KLOG_PHYS, size,
+					      SZ_1M);
+	if (!rib_fb_start)
+		panic("no memory for the display");
+	memblock_remove(rib_fb_start, size);
+}
+
 static void __init rib_init_irq(void)
 {
 	msm_init_irq();
@@ -123,6 +139,7 @@ static void __init rib_fixup(struct tag *t, char **cmdline)
 MACHINE_START(RIB, "Rib")
 	.atag_offset	= 0x100,
 	.fixup		= rib_fixup,
+	.reserve	= rib_reserve,
 	.map_io		= rib_map_io,
 	.init_irq	= rib_init_irq,
 	.init_time	= msm7x30_timer_init,

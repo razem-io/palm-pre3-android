@@ -635,7 +635,9 @@ CPU-Takt und Spannung regelt `rib_cpu.c` mit Palms Stufen von 122,88 bis 1401,6 
 
 Die Pins (`gpio-msm-v1` aus 3.16) melden Schieber und Klingelschalter, die Tasten sind angemeldet, aber noch nicht gedrückt worden. Am zweiten I2C-Bus (Treiber aus 3.4, `patch-io`) antworten alle sieben Chips.
 
-Es fehlen: Bildschirm, Touch, Tastatur und Stromchip, Modem-Verbindung und Schlaf, WLAN, Ton, Laden, Kameras, Grafik und die Einstellungen für Android.
+Der Bildschirm läuft mit den Treibern der 3.4-Fassung (`patch-video` und `tools/rib49/video`), damit Android 8.1 und seine Grafikdateien später unverändert weiterlaufen. Das Panel antwortet mit seiner Kennung, ein Testprogramm zeigt 60 Bilder pro Sekunde (16,5 ms pro Bild, gemessen wie unter 3.4). Ob das Bild richtig aussieht, hat noch niemand geprüft, ebenso Aus- und Wiedereinschalten. Einblendungen aus Androids Grafikspeicher kommen erst mit dem Grafiktreiber. Das Modem braucht für den Takt der Bildschirmleitung auch eine Höchstrate, sonst bleibt es bei einem Viertel der Geschwindigkeit; `clk_set_max_rate` von 4.9 sagt sie ihm nicht.
+
+Es fehlen: Touch, Tastatur und Stromchip, Modem-Verbindung und Schlaf, WLAN, Ton, Laden, Kameras, Grafik und die Einstellungen für Android.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.
