@@ -7,15 +7,22 @@
 #include <linux/dm-ioctl.h>
 #include <linux/fiemap.h>
 #include <linux/fs.h>
+#include <linux/reboot.h>
+#include <sys/syscall.h>
 #include <sys/ioctl.h>
 #include "layout.h"
 #include "rib-clock.h"
 #define SECTORS 15515648ULL
-/* LVM label and metadata of this one phone, see rib-storage.h. */
+/* LVM label and metadata of the first phone, see rib-storage.h. On others
+ * tools/pre3-install checks the layout and leaves the checksum of their
+ * metadata in a sector of its own (LAYOUT). */
 #define LVM_SHA "85d29fd4d606a495bdaba4e2b2fb6353417fdacfb27def9b01241d174e09dbdb"
+#define LAYOUT_MAGIC "RIBLAYT1"
+#define LAYOUT (SLOT_START+2)
 #define MAGIC "RIBROOT2"
 #define TRIES "RIBTRIES"
 #define OLD_KERNEL "uImage-rib"
+#define WEBOS_KERNEL "uImage-2.6.32.9-palm-rib"
 #define NEW_KERNEL "uImage-rib44"
 #define KERNEL81 "uImage-rib81"
 static void sha_fd(int fd,unsigned long long at,unsigned long long left,char *hex){
@@ -51,8 +58,10 @@ static int disk_open(int flags){
        ||number(MMC "mmcblk0p15/start")!=LVM_START||node(MMC "dev","/dev/rib-mmc",S_IFBLK))return -1;
     int fd=open("/dev/rib-mmc",flags|O_CLOEXEC|O_LARGEFILE);
     if(fd>=0){
+        static char mark[512] __attribute__((aligned(8)));
         sha_fd(fd,LVM_START*512,2048*512,hex);
-        if(strcmp(hex,LVM_SHA)){close(fd);errno=EINVAL;return -1;}
+        if(strcmp(hex,LVM_SHA)&&(pread64(fd,mark,512,LAYOUT*512)!=512
+           ||memcmp(mark,LAYOUT_MAGIC,8)||strncmp(mark+8,hex,64))){close(fd);errno=EINVAL;return -1;}
     }
     return fd;
 }
@@ -189,13 +198,13 @@ static int choose_kernel(const char *target,const char *source,const char *at){
     int ok=0,bad=0;
     mkdir(at,0700);
     if(node(MMC "mmcblk0p14/dev","/dev/rib-boot",S_IFBLK)||mount("/dev/rib-boot",at,"ext3",MS_NOSUID|MS_NODEV|MS_NOEXEC,"data=ordered,barrier=1"))return 0;
-    if(chdir(at)||access("uImage-2.6.32.9-palm-rib",R_OK)||access(OLD_KERNEL,R_OK))goto out;
+    if(chdir(at)||access(WEBOS_KERNEL,R_OK)||(!strcmp(target,OLD_KERNEL)&&access(OLD_KERNEL,R_OK)))goto out;
     if(source){
         static char c[1<<16];
         ssize_t n=0;
-        /* /boot has no room for two new kernels. Android 4.1.2 starts until
-         * the new one is complete. */
-        if(!link_to(OLD_KERNEL))goto out;
+        /* /boot has no room for two new kernels. Android 4.1.2, or webOS
+         * where there is no 4.1.2, starts until the new one is complete. */
+        if(!link_to(access(OLD_KERNEL,R_OK)?WEBOS_KERNEL:OLD_KERNEL))goto out;
         unlink("uImage.copy");unlink(NEW_KERNEL);unlink(KERNEL81);sync();
         int i=open(source,O_RDONLY|O_CLOEXEC),o=open("uImage.copy",O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0644);
         while(i>=0&&o>=0&&(n=read(i,c,sizeof c))>0)if(write(o,c,n)!=n){n=-1;break;}
@@ -213,12 +222,19 @@ out:
     sync();
     return ok;
 }
-/* Nothing to start here: let the old Android run again. */
+/* Nothing to start here: let the old Android run again. Phones without it
+ * wait in bootie, from where tools/pre3-install or pre3-restore can help. */
 static void go_back(const char *why){
     char s[120];
     snprintf(s,sizeof s,"RIB34_BACK %s errno=%d\n",why,errno);
     klog(s);
-    klog(choose_kernel(OLD_KERNEL,NULL,"/bootfs")?"RIB34_BACK to Android 4.1.2\n":"RIB34_BACK link not changed\n");
+    if(choose_kernel(OLD_KERNEL,NULL,"/bootfs"))klog("RIB34_BACK to Android 4.1.2\n");
+    else{
+        klog("RIB34_BACK to bootie\n");
+        sync();
+        sleep(1);
+        syscall(SYS_reboot,LINUX_REBOOT_MAGIC1,LINUX_REBOOT_MAGIC2,LINUX_REBOOT_CMD_RESTART2,"oem-11");
+    }
     sync();
     sleep(1);
     restart();

@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Install Android 8.1 with Linux 4.9 on a Pre 3, straight from webOS.
+
+Android takes the volume that webOS uses for its USB drive (media) and adds
+its kernel to /boot. Everything else, webOS with its apps and settings, stays
+as it is, so tools/pre3-restore can bring webOS back from the backup. The
+files on the USB drive are gone; copy them off first.
+
+    tools/pre3-backup                              # first, under webOS
+    tools/pre3-install backups/pre3-YYYYMMDD-HHMMSS
+
+A backup of this phone is required: the script refuses a phone whose
+partition table, bootie or LVM metadata differ from it.
+
+On this computer the script builds the file system for Android's data with
+the system inside and the new /boot. The phone is brought into bootie, starts
+the setup image from RAM and gets only what differs. Every block is read back,
+and at the end everything is compared once more. Then the phone starts
+Android; the first start takes a few minutes.
+
+Installing again replaces Android and all its data with a fresh one.
+
+--test-disk FILE runs against a copy of a storage on this computer instead."""
+import argparse, hashlib, os, re, shutil, subprocess as sp, sys, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pre3lib as p
+from pre3lib import MiB, say
+
+# Where the installed system expects its parts (tools/rib34/layout.h).
+MEDIA = (3099392, 11337728)
+SLOT_START = MEDIA[0] + 524288
+DATA_START = MEDIA[0] + 1048576
+DATA_SIZE = 10289152
+LAYOUT = SLOT_START + 2
+LVM_START = 1133184
+BOOT = (1067648, 65536)
+
+a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument('backup', type=Path)
+a.add_argument('--package', type=Path, default=p.ROOT / 'out/pre3/k81/payload', help='Android package (tools/rib81/pack full)')
+a.add_argument('--kernel', type=Path, default=p.ROOT / 'out/pre3/k49/Pre3-49-internal.uImage', help='kernel for /boot')
+a.add_argument('--image', default=p.SETUP_IMAGE, help='setup image for bootie')
+a.add_argument('--yes', action='store_true', help='do not ask before writing')
+a.add_argument('--skip-sum', action='store_true', help='do not check the backup against SHA256SUMS')
+a.add_argument('--test-disk', type=Path, help=argparse.SUPPRESS)
+args = a.parse_args()
+
+work = p.ROOT / 'out/pre3/install'
+work.mkdir(parents=True, exist_ok=True)
+if (args.package.parent / 'patch').exists() and args.package == p.ROOT / 'out/pre3/k81/payload':
+    sys.exit('There are changes outside the package (out/pre3/k81/patch): run tools/rib81/pack full first.')
+kernel = args.kernel.read_bytes()
+if kernel[:4] != b'\x27\x05\x19\x56' or b'Pre3-4.9-internal' not in kernel[:64]:
+    sys.exit(f'{args.kernel} is not the kernel of the installed system')
+
+try:
+    b = p.Backup(args.backup, not args.skip_sum)
+except ValueError as e:
+    sys.exit(str(e))
+if b.media != MEDIA or b.boot != BOOT or b.p15 != LVM_START:
+    sys.exit(f'This phone has another layout ({b.media}, {b.boot}) than the one Android knows. Nothing was changed.')
+b.img.seek(LVM_START * 512)
+lvm_sha = hashlib.sha256(b.img.read(2048 * 512)).hexdigest()
+
+
+def docker(image, script, *volumes, amd64=False):
+    cmd = ['docker', 'run', '--rm', '--network', 'none']
+    if amd64:
+        cmd += ['--platform', 'linux/amd64']
+    for v in volumes:
+        cmd += ['-v', v]
+    r = sp.run(cmd + [image, 'bash', '-euc', script], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError('a step in Docker failed:\n' + r.stderr[-2000:])
+    return r.stdout
+
+
+# 1. The data area: a file system with Android 8.1 in the folder android81.
+say('building the data area')
+pkg_sha = hashlib.sha256(args.package.read_bytes()).hexdigest()
+data_img = work / 'data.img'
+stamp = work / 'data.stamp'
+if not data_img.exists() or not stamp.exists() or stamp.read_text() != pkg_sha:
+    stamp.unlink(missing_ok=True)
+    docker('webos-android:a81', 'rm -rf /w/x; unsquashfs -d /w/x /p/payload system.img >/dev/null; '
+           'mv /w/x/system.img /w/system.img; rm -rf /w/x',
+           f'{args.package.resolve()}:/p/payload:ro', f'{work}:/w', amd64=True)
+    system_sha = hashlib.sha256((work / 'system.img').read_bytes()).hexdigest()
+    out = docker('webos-android:pre3', f'''
+mkdir -p /s/android81/data /s/android81/cache
+cp /w/system.img /s/android81/system.img
+printf %s {system_sha} > /s/android81/system.sha
+chmod 0711 /s/android81; chmod 0400 /s/android81/system.img; chmod 0600 /s/android81/system.sha
+chown 1000:1000 /s/android81/data; chmod 0771 /s/android81/data
+chown 1000:2001 /s/android81/cache; chmod 0770 /s/android81/cache
+rm -f /w/data.img; truncate -s {DATA_SIZE * 512} /w/data.img
+mke2fs -F -q -t ext3 -I 256 -b 4096 -i 32768 -m 1 -L ribdata -E root_owner=0:0 -d /s /w/data.img
+e2fsck -fn /w/data.img >/dev/null
+dumpe2fs /w/data.img 2>/dev/null | sed -n "s/^  Free blocks: //p"
+''', f'{work}:/w')
+    (work / 'data.free').write_text(out)
+    (work / 'system.img').unlink()
+    stamp.write_text(pkg_sha)
+
+# Blocks of 4 KiB that the file system does not use: what lies there does not matter.
+free = set()
+for row in (work / 'data.free').read_text().splitlines():
+    for r in filter(None, (x.strip() for x in row.split(','))):
+        lo, _, hi = r.partition('-')
+        free.update(range(int(lo), int(hi or lo) + 1))
+data = data_img.open('rb')
+ZERO = bytes(MiB * 512)
+target = {}  # sector -> sha of what must be there, or None for zeros
+for k in range(DATA_SIZE // MiB):
+    if all(blk in free for blk in range(k * 256, k * 256 + 256)):
+        continue
+    data.seek(k * MiB * 512)
+    chunk = data.read(MiB * 512)
+    target[DATA_START + k * MiB] = None if chunk == ZERO else hashlib.sha256(chunk).hexdigest()
+say(f'data area: {len(target)} of {DATA_SIZE // MiB} MiB matter, '
+    f'{sum(v is not None for v in target.values())} MiB to send at most')
+
+# The block with the start counter and the mark that this phone's layout was checked.
+slot = bytearray(MiB * 512)
+o = (LAYOUT - SLOT_START) * 512
+slot[o:o + 72] = b'RIBLAYT1' + lvm_sha.encode()
+slot = bytes(slot)
+target[SLOT_START] = hashlib.sha256(slot).hexdigest()
+
+
+def chunk(at):
+    if at == SLOT_START:
+        return slot
+    data.seek((at - DATA_START) * 512)
+    return data.read(MiB * 512)
+
+
+if not args.yes:
+    print('\nThis puts Android 8.1 onto the phone, in place of the USB drive of webOS.\n'
+          'Files on the USB drive and any Android installed before will be gone.\n'
+          'tools/pre3-restore brings webOS back from the backup.\n'
+          'Type INSTALL to go on: ', end='', flush=True)
+    if input().strip() != 'INSTALL':
+        sys.exit('Nothing was changed.')
+
+s, child = p.connect(args.test_disk, args.image)
+begin = time.monotonic()
+
+
+def sync(name, want, get):
+    """Makes the phone's MiB blocks `want` (sector -> sha or None) equal."""
+    lo, hi = min(want), max(want) + MiB
+    phone = s.hashes(lo, hi - lo)
+    zero_sha = hashlib.sha256(ZERO).hexdigest()
+    todo = [a for a in sorted(want) if phone.get(a) != (want[a] or zero_sha)]
+    say(f'{name}: {len(todo)} MiB to write')
+    t = time.monotonic()
+    for i, at in enumerate(todo):
+        if want[at] is None:
+            s.zero(at, MiB)
+        else:
+            s.write(at, get(at))
+        if i % 64 == 63 or i == len(todo) - 1:
+            say(f'  {i + 1}/{len(todo)} MiB, {(i + 1) / max(time.monotonic() - t, .1):.1f} MiB/s')
+    phone = s.hashes(lo, hi - lo)
+    left = [a for a in want if phone.get(a) != (want[a] or zero_sha)]
+    if left:
+        raise RuntimeError(f'{name}: {len(left)} MiB differ after writing')
+
+
+try:
+    b.identity(s)
+    s.area(*MEDIA[:1], MEDIA[0] + MEDIA[1])
+    # 2. /boot as the phone has it, plus the kernel, which bootie starts from now on.
+    say('reading /boot')
+    boot_img = work / 'boot.img'
+    boot_img.write_bytes(s.read(*BOOT))
+    (work / 'kernel').write_bytes(kernel)
+    docker('webos-android:pre3', '''
+test -n "$(debugfs -R "stat uImage-2.6.32.9-palm-rib" /w/boot.img 2>/dev/null | grep Inode:)"
+for f in uImage uImage-rib uImage-rib44 uImage-rib81 uImage.new uImage.copy; do debugfs -w -R "rm $f" /w/boot.img >/dev/null 2>&1 || true; done
+debugfs -w -R "write /w/kernel uImage-rib81" /w/boot.img >/dev/null
+debugfs -w -R "symlink uImage uImage-rib81" /w/boot.img >/dev/null
+debugfs -R "dump uImage-rib81 /tmp/k" /w/boot.img >/dev/null 2>&1; cmp /tmp/k /w/kernel
+e2fsck -fn /w/boot.img >/dev/null
+''', f'{work}:/w')
+    boot_new = boot_img.read_bytes()
+    boot_want = {at: hashlib.sha256(boot_new[(at - BOOT[0]) * 512:][:MiB * 512]).hexdigest()
+                 for at in range(BOOT[0], BOOT[0] + BOOT[1], MiB)}
+    # 3. Data first, /boot last: only then does the phone start Android.
+    sync('data area', target, chunk)
+    sync('/boot', boot_want, lambda at: boot_new[(at - BOOT[0]) * 512:][:MiB * 512])
+    say(f'Android 8.1 is installed, {time.monotonic() - begin:.0f} s. The phone starts it now; '
+        'the first start takes a few minutes.')
+    p.finish(s, child, True)
+except Exception as e:
+    say('STOPPED:', e)
+    say('Start the script again, it goes on where it stopped. tools/pre3-restore brings webOS back.')
+    p.finish(s, child, False)
+    sys.exit(1)

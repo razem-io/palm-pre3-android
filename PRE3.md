@@ -35,6 +35,14 @@ Für einzelne Apps zuerst Verzeichnis, Paket, Dienste, Rechte und zugehörige Da
 
 `--check` vergleicht nur und misst die Leitung. Am 20.12.2026 auf dem Telefon: Sicherung erkannt, 5224 von 5536 MiB im Medienbereich und 15 von 32 MiB in `/boot` weichen ab, Vergleich 267 s, USB 6,8 MiB/s. Ein Zurückholen dauert damit etwa 25 Minuten. Mit `--test-disk DATEI` läuft das Setup-Programm in Docker gegen eine Kopie: Eine absichtlich veränderte Kopie war danach Byte für Byte gleich der Sicherung, Schreibversuche außerhalb der erlaubten Bereiche wurden abgelehnt, und eine Kopie mit anderer Partitionstabelle wurde nicht angefasst. Am Telefon wirklich zurückgeschrieben wurde noch nicht.
 
+### Android direkt von webOS installieren
+
+`tools/pre3-install SICHERUNG` bringt Android 8.1 mit Linux 4.9 auf ein Telefon mit webOS, ohne den früheren Umweg über Android 4.1.2. Auf dem Mac entsteht der Datenbereich als ext3 mit `android81/system.img` aus dem Paket (`tools/rib81/pack full`), die Ordner `data` und `cache` mit den Rechten von `prepare81`, und `/boot` wird vom Telefon gelesen und um `uImage-rib81` samt Link ergänzt; alte Kernel von 4.1.2 und 4.4 fallen weg. Übertragen werden nur Blöcke, die das Dateisystem belegt (719 von 5024 MiB), Nullblöcke schreibt das Telefon selbst. `/boot` kommt zuletzt.
+
+Das installierte System erkannte das Telefon bisher nur an der Prüfsumme seiner LVM-Metadaten (`LVM_SHA`). Andere Telefone bekommen vom Installer im Sektor `SLOT_START+2` die Marke `RIBLAYT1` mit der Prüfsumme ihrer Metadaten, nachdem er die Lage des Medienbereichs aus der Sicherung gelesen hat. Ohne Android 4.1.2 startet das Telefon nach drei unfertigen Starts in bootie statt in 4.1.2.
+
+Geprüft am 20.12.2026 nur gegen eine Kopie der Sicherung: Danach waren beide Dateisysteme fehlerfrei, `system.img` passte zu `system.sha`, die Marke stimmte, und außerhalb von `/boot` und dem Medienbereich war kein Byte anders. `tools/pre3-restore` machte die Kopie danach wieder Byte für Byte gleich der Sicherung. Auf dem Telefon ist das noch nicht gelaufen.
+
 Vorsicht: Ein aus dem RAM gestarteter Kernel startet nach 130 Sekunden neu, wenn das Programm sich nicht über `rib_test` (`alive`) meldet.
 
 ## Offline-Entwicklung

@@ -297,3 +297,69 @@ def start_setup(image=SETUP_IMAGE):
             raise TimeoutError('the setup image does not answer')
         time.sleep(.5)
     raise TimeoutError('the setup image did not answer over USB')
+
+
+class Backup:
+    """A backup made by tools/pre3-backup, and what it says about the phone."""
+
+    def __init__(self, folder, check_sum=True):
+        self.folder = Path(folder)
+        path = self.folder / 'mmcblk0.img'
+        device = (self.folder / 'device.txt').read_text().splitlines()
+        self.sectors = int(device[3])
+        self.parts = {w[0]: (int(w[1]), int(w[2])) for w in (l.split() for l in device)
+                      if len(w) == 3 and w[0].startswith('mmcblk0p') and w[1].isdigit()}
+        if path.stat().st_size != self.sectors * 512:
+            raise ValueError('mmcblk0.img does not have the size of the storage in device.txt')
+        if check_sum:
+            say('checking the backup')
+            want = [l.split()[0] for l in (self.folder / 'SHA256SUMS').read_text().splitlines()
+                    if l.endswith(' mmcblk0.img')]
+            with path.open('rb') as f:
+                if [hashlib.file_digest(f, 'sha256').hexdigest()] != want:
+                    raise ValueError('mmcblk0.img does not match SHA256SUMS')
+        self.img = path.open('rb')
+        self.boot = self.parts['mmcblk0p14']
+        self.p15 = self.parts['mmcblk0p15'][0]
+        self.media = lvm_volume(self.img, self.p15, 'media')
+        self.same = {'partition table': (0, 1), 'bootie': self.parts['mmcblk0p12'],
+                     'LVM metadata': (self.p15, 2048)}
+
+    def identity(self, s):
+        """Refuses a phone that is not the one of this backup."""
+        n, p14, p15 = s.who()
+        if (n, p14, p15[0]) != (self.sectors, self.boot, self.p15):
+            raise RuntimeError(f'the phone does not have the layout of the backup: {n} {p14} {p15}')
+        for name, (at, count) in self.same.items():
+            if s.hashes(at, count, count) != sha_parts(self.img, at, count, count):
+                raise RuntimeError(f'{name} differs from the backup: is it a backup of this phone?')
+        say('the phone matches the backup')
+
+
+def connect(test_disk=None, image=SETUP_IMAGE):
+    """(Setup, child): the setup image on the phone, or with test_disk the
+    same program in Docker against a file (child is then its process)."""
+    if test_disk:
+        host = ROOT / 'out/pre3/setup-host'
+        child = sp.Popen(['docker', 'run', '--rm', '-i', '--network', 'none',
+                          '-v', f'{host}:/setup:ro', '-v', f'{Path(test_disk).resolve()}:/disk',
+                          'webos-android:pre3', '/setup', '/disk'], stdin=sp.PIPE, stdout=sp.PIPE)
+        os.set_blocking(child.stdout.fileno(), False)
+        s = Setup(child.stdout.fileno(), child.stdin.fileno())
+        s.expect('SETUP_READY', 60)
+        return s, child
+    to_bootie()
+    say('starting the setup image')
+    return start_setup(image), None
+
+
+def finish(s, child, ok):
+    """End the session: a good one restarts the phone, a bad one goes to bootie."""
+    if child:
+        child.stdin.close()
+        child.wait(timeout=30)
+        return
+    try:
+        s.bye('restart' if ok else 'bootie')
+    except Exception:
+        pass
