@@ -15,9 +15,13 @@ PRODUCT_PACKAGES += \
     android.hardware.light@2.0-impl \
     android.hardware.sensors@1.0-impl \
     android.hardware.configstore@1.0-service \
+    android.hardware.gnss@1.0-impl \
+    android.hardware.gnss@1.0-service \
     audio.primary.rib \
     camera.rib \
     Camera2 \
+    gps.rib \
+    rib-gps \
     gralloc.rib \
     hwcomposer.rib \
     lights.rib \
