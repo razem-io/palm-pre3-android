@@ -38,7 +38,10 @@ def until(mark,seconds):
 def command(line,body=b'',seconds=60):
     send(line.encode()+b'\n'+body); out,m=until(rb'\nRIB49_DONE (-?\d+)\r?\n',seconds)
     print('\n'.join(x for x in out.splitlines() if 'nduid' not in x)); print('==',line,'->',int(m[1]),flush=True)
-send(b'\n'); until(rb'RIB49_(HELLO|DONE -?\d+)\r?\n',40)
+# Two greetings may come, one by itself and one as an answer.
+send(b'\n'); until(rb'RIB49_HELLO\r?\n',40)
+while select.select([fd],[],[],.5)[0]: os.read(fd,65536)
+buf=b''
 for step in steps:
     word,_,rest=step.strip().partition(' ')
     if not word: continue

@@ -629,6 +629,8 @@ Vorstufe zu neueren Android-Versionen. Installiert bleibt 3.4.113, bis mit 4.9 n
 
 Auf dem Telefon geprüft am 20.12.2026: Start, 452 MB Speicher (350 MB beschrieben und fehlerfrei gelesen), Zeitgeber, Takte und Spannungsregler über das Modem, USB zwei Sekunden nach dem Start, Neustart von selbst.
 
+Der interne Speicher läuft über den Treiber aus 3.16 (`patch-mmc`) mit 8 Leitungen und 49 MHz: 31 MB/s lesend, 10 MB/s schreibend, Prüfsummen gleich wie unter 3.4. Die Schreibsperre `tools/rib34/mmc-lock.h` gilt auch hier. Geprüft: Ohne Freigabe und außerhalb der Android-Bereiche wird jeder Schreibbefehl abgelehnt.
+
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.
 - `CONFIG_AUTO_ZRELADDR` muss aus sein. Sonst entpackt sich der Kernel nach 0x8000 statt 0x208000 und hängt sofort.

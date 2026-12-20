@@ -107,6 +107,7 @@ static ssize_t hang_write(struct file *file, const char __user *from,
 	local_irq_disable();
 	for (;;)
 		cpu_relax();
+	return size;
 }
 
 static const struct file_operations hang_fops = { .write = hang_write };

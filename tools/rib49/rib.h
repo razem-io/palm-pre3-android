@@ -16,6 +16,18 @@ void rib_watchdog_early(void);
 void rib_watchdog_alive(unsigned int seconds);
 void rib_restart(unsigned int reason);
 
+/* Pin settings, sent to the modem: pin, function, direction, pull, mA. */
+#define RIB_INPUT	0
+#define RIB_OUTPUT	1
+#define RIB_NO_PULL	0
+#define RIB_PULL_DOWN	1
+#define RIB_KEEPER	2
+#define RIB_PULL_UP	3
+#define RIB_PIN(pin, func, dir, pull, ma) \
+	((pin) << 4 | (func) | RIB_##dir << 14 | RIB_##pull << 15 | \
+	 ((ma) / 2 - 1) << 17)
+void rib_pins(const unsigned int *pins, int count);
+
 extern unsigned char rib_fiq_start, rib_fiq_end;
 
 #endif

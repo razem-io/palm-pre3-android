@@ -81,6 +81,11 @@ static void serve(void)
 		line[strcspn(line, "\r\n")] = 0;
 		if (!strcmp(line, "end"))
 			break;
+		if (!*line) {
+			fprintf(out, "RIB49_HELLO\n");
+			fflush(out);
+			continue;
+		}
 		if (!strcmp(line, "hang")) {
 			int h = open("/sys/kernel/debug/rib_hang", O_WRONLY);
 
@@ -119,7 +124,7 @@ static void serve(void)
 				_exit(127);
 			}
 			waitpid(n, &code, 0);
-		} else if (*line) {
+		} else {
 			code = -1;
 		}
 		fprintf(out, "\nRIB49_DONE %d\n", code);

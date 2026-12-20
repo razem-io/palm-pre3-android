@@ -1,0 +1,67 @@
+#!/bin/bash
+# Inside the 4.9 tree: the driver for the card slots from Linux 3.16. Writing
+# commands reach only Android's own areas of the internal storage, and only
+# after they were allowed (tools/rib34/mmc-lock.h).
+set -euo pipefail
+d=drivers/mmc/host
+tmp=$(mktemp -d)
+cp /out/from316/msm_sdcc.[ch] /out/from316/mmc-msm_sdcc.h "$tmp"
+perl -0pi -e '
+$a = s/static void\nmsmsdcc_request\(struct mmc_host \*mmc, struct mmc_request \*mrq\)\n\{\n\tstruct msmsdcc_host \*host = mmc_priv\(mmc\);\n\tunsigned long flags;\n/#include "rib-mmc-lock.h"
+module_param(rib_mmc_write, int, 0600);
+
+$&
+	if (host->pdev_id == 2 &&
+	    (!rib_mmc_allowed(mrq->cmd->opcode, mrq->cmd->arg,
+			      mrq->data && mrq->data->blksz == 512 ?
+			      mrq->data->blocks : 0) || mrq->sbc ||
+	     (mrq->data && (mrq->data->flags & MMC_DATA_WRITE) &&
+	      mrq->cmd->opcode != MMC_BUS_TEST_W &&
+	      mrq->cmd->opcode != MMC_WRITE_BLOCK &&
+	      mrq->cmd->opcode != MMC_WRITE_MULTIPLE_BLOCK))) {
+		pr_err("rib: refused storage command %u %08x\\n",
+		       mrq->cmd->opcode, mrq->cmd->arg);
+		\/* The core does without a setting that fails this way. *\/
+		mrq->cmd->error = mrq->cmd->opcode == MMC_SWITCH ?
+				  -EBADMSG : -EROFS;
+		if (mrq->data) {
+			mrq->data->error = -EROFS;
+			mrq->data->bytes_xfered = 0;
+		}
+		mmc_request_done(mmc, mrq);
+		return;
+	}
+/;
+# Setting the rate sleeps, and the rate survives the reset.
+$b = s/\tret = clk_set_rate\(host->clk, host->clk_rate\);\n\tif \(ret\)\n\t\tpr_err\("%s: Failed to set clk rate.*?;\n//s;
+# The modem knows only certain rates.
+$c = s/\tif \(ios->clock\) \{\n\t\tif \(ios->clock != host->clk_rate\) \{\n\t\t\trc = clk_set_rate\(host->clk, ios->clock\);/\tif (ios->clock) {
+		static const unsigned int rates[] = { 49152000, 24576000, 400000, 144000 };
+		unsigned int rate = ios->clock, i;
+
+		for (i = 0; i < ARRAY_SIZE(rates) - 1 && rates[i] > rate; i++)
+			;
+		rate = rates[i];
+		if (rate != host->clk_rate) {
+			rc = clk_set_rate(host->clk, rate);/;
+$d = s/host->clk_rate = ios->clock;/host->clk_rate = rate;/;
+$e = s/\t\tclk \|= \(2 << 10\); \/\* Set WIDEBUS \*\/\n/$&\telse if (ios->bus_width == MMC_BUS_WIDTH_8)\n\t\tclk |= (3 << 10);\n/;
+$f = s/\tif \(msmsdcc_sdioirq\)\n/\tmmc->caps |= plat->caps;\n$&/;
+# One row count has 16 bits, so a piece must stay below 4 MB.
+$g = s/mmc->max_blk_count = 65536;/mmc->max_blk_count = 1024;/ + s/mmc->max_req_size = 33554432;.*/mmc->max_req_size = 1024 * 512;/;
+$h = s/dma_(alloc|free)_coherent\(NULL,/dma_$1_coherent(mmc_dev(host->mmc),/g;
+s/mmc_set_drvdata\(pdev, mmc\)/platform_set_drvdata(pdev, mmc)/; s/mmc_get_drvdata\(dev\)/platform_get_drvdata(dev)/g;
+$i = s/msmsdcc_fmax = 50000000/msmsdcc_fmax = 49152000/;
+die "sdcc $a $b $c $d $e $f $g $h $i" unless "$a$b$c$d$e$f$g$h$i" eq "111111221";
+' "$tmp/msm_sdcc.c"
+sed -i 's/^#define NR_SG.*/#define NR_SG\t\t128/' "$tmp/msm_sdcc.h"
+perl -0pi -e 's/\tunsigned int ocr_mask;.*\n/$&\tunsigned long caps;\n/ == 1 or die "sdcc data"' "$tmp/mmc-msm_sdcc.h"
+cmp -s "$tmp/msm_sdcc.c" $d/msm_sdcc.c || cp "$tmp/msm_sdcc.c" $d/
+cmp -s "$tmp/msm_sdcc.h" $d/msm_sdcc.h || cp "$tmp/msm_sdcc.h" $d/
+cmp -s /rib34/mmc-lock.h $d/rib-mmc-lock.h || cp /rib34/mmc-lock.h $d/rib-mmc-lock.h
+cmp -s "$tmp/mmc-msm_sdcc.h" include/linux/platform_data/mmc-msm_sdcc.h || cp "$tmp/mmc-msm_sdcc.h" include/linux/platform_data/
+grep -q 'config MMC_MSM$' $d/Kconfig || perl -0pi -e 's/\nconfig MMC_MXC\n/\nconfig MMC_MSM\n\tbool "Qualcomm SDCC in the MSM7x30"\n\tdepends on ARCH_MSM7X30\n$&/ == 1 or die "Kconfig"' $d/Kconfig
+grep -q 'CONFIG_MMC_MSM)' $d/Makefile || echo 'obj-$(CONFIG_MMC_MSM)		+= msm_sdcc.o' >> $d/Makefile
+f=arch/arm/mach-msm/devices-msm7x30.c
+grep -q SDC2_CLK $f || sed -i 's/^\tCLK_PCOM("sdac_clk",.*/&\n\tCLK_PCOM("sdc_clk",\tSDC2_CLK,\t"msm_sdcc.2", OFF),\n\tCLK_PCOM("sdc_pclk",\tSDC2_P_CLK,\t"msm_sdcc.2", OFF),/' $f
+grep -q SDC2_P_CLK $f
