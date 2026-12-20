@@ -593,7 +593,8 @@ Danach schlief das Telefon 600 von 600 Sekunden am Stück, WLAN war nach dem Auf
 | Mikrofon | nimmt mit `rib-mic` und in der Aufnahme-App auf (WAV, 44,1 kHz, ohne Aussetzer) |
 | Ton | Wiedergabe läuft bis zum Treiber, hörbar noch ungeprüft |
 | Laden | wird erkannt |
-| Frontkamera | Sucher mit 30 Bildern pro Sekunde, Foto als JPEG, beides mit den Farbbalken des Sensors geprüft. Richtung bei echtem Licht ungeprüft (`persist.rib.camera.angle`, angenommen 270). Kein Video |
+| Frontkamera | Sucher mit 30 Bildern pro Sekunde, Foto als JPEG mit 640x480. Bild aufrecht (`persist.rib.camera.angle`, 270). Kein Video |
+| Rückkamera | MT9P013, Foto mit 2592x1944 in gut zwei Sekunden, Autofokus meist unter zwei Sekunden, Belichtung und Weißabgleich rechnet `camera/raw.h`. An einem echten Motiv geprüft: scharf, aufrecht, nicht gespiegelt; Wechsel zur Frontkamera in beide Richtungen. Der Empfänger nimmt 8 Bit nur über eine MIPI-Leitung an. Belegt ständig 5 MB Speicher. Kein Video, kein Blitz |
 | GPS | Empfänger im Modem sucht und meldet jede Sekunde, geht beim Verlassen der App aus. Im Haus keine Satelliten, eine Position im Freien ist ungeprüft |
 
 Offen: Telefonie, Rückkamera, Bluetooth und Kopfhörer. Der Kernel 3.4.113 hat die alte Weckerschnittstelle nicht mehr, deshalb läuft Android 4.4 nur mit 3.4.82. USB-Zugriff mit Root-Rechten ist noch an und muss vor dem Alltag abgeschaltet werden.
