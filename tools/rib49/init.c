@@ -2,7 +2,7 @@
  * First program of the test image: says what works and restarts the phone.
  * Everything goes into the kernel log, which the next start can read.
  */
-#include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +46,7 @@ static double now(void)
  * Takes commands from the computer over USB:
  *   log                      the kernel log so far
  *   run SIZE ARGUMENTS...    followed by SIZE bytes of a program, which is run
+ *   hang                     hang with interrupts off, for the watchdog
  *   end                      restart the phone
  * Every answer ends with a line "RIB49_DONE code".
  */
@@ -80,12 +81,18 @@ static void serve(void)
 		line[strcspn(line, "\r\n")] = 0;
 		if (!strcmp(line, "end"))
 			break;
-		if (!strcmp(line, "log")) {
+		if (!strcmp(line, "hang")) {
+			int h = open("/sys/kernel/debug/rib_hang", O_WRONLY);
+
+			code = write(h, "1", 1);
+		} else if (!strcmp(line, "log")) {
 			int k = open("/kmsg", O_RDONLY | O_NONBLOCK);
 			char rec[8192];
 
-			while ((n = read(k, rec, sizeof(rec) - 1)) > 0) {
-				rec[n] = 0;
+			/* EPIPE: older messages are gone already. */
+			while ((n = read(k, rec, sizeof(rec) - 1)) > 0 ||
+			       (n < 0 && errno == EPIPE)) {
+				rec[n < 0 ? n = 0 : n] = 0;
 				if (!strstr(rec, "nduid"))
 					fwrite(rec, 1, n, out);
 			}
@@ -131,6 +138,11 @@ int main(void)
 	mount("sysfs", "/sys", "sysfs", 0, NULL);
 	mount("debugfs", "/sys/kernel/debug", "debugfs", 0, NULL);
 	mount("dev", "/dev", "devtmpfs", 0, NULL);
+	/* Otherwise the kernel drops most of these lines. */
+	if ((log_ = fopen("/proc/sys/kernel/printk_devkmsg", "w"))) {
+		fputs("on\n", log_);
+		fclose(log_);
+	}
 	mknod("/kmsg", S_IFCHR | 0600, 1 << 8 | 11);
 	log_ = fopen("/kmsg", "w");
 	if (!log_)

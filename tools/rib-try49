@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Start the 4.9 test image once from RAM and talk to it over USB.
+
+The phone must be in bootie. rib-try49 IMAGE STEPS, one step per line:
+  log                      print the kernel log
+  run PROGRAM ARGUMENTS    send a static program and run it
+  hang                     hang on purpose, the watchdog must restart the phone
+  wait SECONDS             leave the phone alone
+The phone restarts after the last line; the installed Android then comes up."""
+import os,re,select,struct,subprocess as sp,sys,termios,time,tty,zlib
+from pathlib import Path
+img=Path(sys.argv[1]).read_bytes(); steps=Path(sys.argv[2]).read_text().splitlines()
+os.chdir(Path(__file__).resolve().parents[1])
+nv='sources/sdk/novacom/build-novacom/novacom'
+h=struct.unpack_from('>7I',img)
+if (h[0],h[4],h[5],h[3])!=(0x27051956,0x208000,0x208000,len(img)-64) or zlib.crc32(img[64:])!=h[6]: sys.exit('Bad image')
+if len(img)>4100000: sys.exit('Image too large for bootie')
+if 'mantaray-bootie' not in sp.check_output([nv,'-l'],text=True,timeout=5): sys.exit('The phone is not in bootie')
+ports=lambda:set(Path('/dev').glob('cu.usbmodem*'))
+before=ports(); print('sent',sp.run([nv,'boot','mem://'],input=img,timeout=45).returncode,flush=True)
+begin=time.monotonic(); new=set()
+while not new and time.monotonic()-begin<60: time.sleep(.1); new=ports()-before
+if not new: sys.exit('No USB from the 4.9 kernel within 60 s')
+fd=os.open(str(new.pop()),os.O_RDWR|os.O_NOCTTY); tty.setraw(fd); print(f'USB after {time.monotonic()-begin:.1f} s',flush=True)
+buf=b''
+def send(data):
+    data=memoryview(data)
+    while data: data=data[os.write(fd,data[:4096]):]
+def until(mark,seconds):
+    global buf
+    end=time.monotonic()+seconds
+    while True:
+        m=re.search(mark,buf)
+        if m: out,buf=buf[:m.start()],buf[m.end():]; return out.decode(errors='replace'),m
+        left=end-time.monotonic()
+        if left<0: raise TimeoutError(buf[-500:])
+        if select.select([fd],[],[],min(left,1))[0]: buf+=os.read(fd,65536)
+def command(line,body=b'',seconds=60):
+    send(line.encode()+b'\n'+body); out,m=until(rb'\nRIB49_DONE (-?\d+)\r?\n',seconds)
+    print('\n'.join(x for x in out.splitlines() if 'nduid' not in x)); print('==',line,'->',int(m[1]),flush=True)
+send(b'\n'); until(rb'RIB49_(HELLO|DONE -?\d+)\r?\n',40)
+for step in steps:
+    word,_,rest=step.strip().partition(' ')
+    if not word: continue
+    if word=='wait': time.sleep(float(rest))
+    elif word=='hang': send(b'hang\n'); print('hanging'); sys.exit()
+    elif word=='run':
+        prog,_,args=rest.partition(' '); body=Path(prog).read_bytes(); command(f'run {len(body)} {args}'.strip(),body,90)
+    else: command(step)
+send(b'end\n'); print('session complete')

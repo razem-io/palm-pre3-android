@@ -12,6 +12,8 @@
  * it under the terms of the GNU General Public License version 2 and
  * only version 2 as published by the Free Software Foundation.
  */
+#include <linux/debugfs.h>
+#include <linux/fs.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/jiffies.h>
@@ -96,3 +98,22 @@ static int __init rib_watchdog_init(void)
 	return 0;
 }
 core_initcall(rib_watchdog_init);
+
+/* /sys/kernel/debug/rib_hang: proves that the phone comes back by itself. */
+static ssize_t hang_write(struct file *file, const char __user *from,
+			  size_t size, loff_t *at)
+{
+	pr_emerg("rib: hanging on purpose\n");
+	local_irq_disable();
+	for (;;)
+		cpu_relax();
+}
+
+static const struct file_operations hang_fops = { .write = hang_write };
+
+static int __init rib_hang_init(void)
+{
+	debugfs_create_file("rib_hang", 0200, NULL, NULL, &hang_fops);
+	return 0;
+}
+late_initcall(rib_hang_init);

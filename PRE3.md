@@ -597,7 +597,7 @@ Danach schlief das Telefon 600 von 600 Sekunden am Stück, WLAN war nach dem Auf
 | Rückkamera | MT9P013, Foto mit 2592x1944 in gut zwei Sekunden, Autofokus meist unter zwei Sekunden, Belichtung und Weißabgleich rechnet `camera/raw.h`. An einem echten Motiv geprüft: scharf, aufrecht, nicht gespiegelt; Wechsel zur Frontkamera in beide Richtungen. Der Empfänger nimmt 8 Bit nur über eine MIPI-Leitung an. Belegt ständig 5 MB Speicher. Kein Video, kein Blitz |
 | GPS | Empfänger im Modem sucht und meldet jede Sekunde, geht beim Verlassen der App aus. Im Haus keine Satelliten, eine Position im Freien ist ungeprüft |
 
-Offen: Telefonie, Rückkamera, Bluetooth und Kopfhörer. Der Kernel 3.4.113 hat die alte Weckerschnittstelle nicht mehr, deshalb läuft Android 4.4 nur mit 3.4.82. USB-Zugriff mit Root-Rechten ist noch an und muss vor dem Alltag abgeschaltet werden.
+Offen: Telefonie, Bluetooth und Kopfhörer. Der Kernel 3.4.113 hat die alte Weckerschnittstelle nicht mehr, deshalb läuft Android 4.4 nur mit 3.4.82. USB-Zugriff mit Root-Rechten ist noch an und muss vor dem Alltag abgeschaltet werden.
 
 Fehler, die leicht wiederkommen:
 
@@ -618,3 +618,17 @@ Fehler, die leicht wiederkommen:
 - `CONFIG_FB_EARLYSUSPEND` gehört aus. Es wartet beim Ausschalten des Bildschirms eine Sekunde auf ein Bild, das Android 8 nicht mehr liefert.
 
 `rib-gps SEKUNDEN` sucht ohne Android nach Satelliten und zeigt nie den Ort. Es startet und beendet nur eine Suche, Einstellungen im Modem bleiben unverändert.
+
+### Linux 4.9
+
+Vorstufe zu neueren Android-Versionen. Installiert bleibt 3.4.113, bis mit 4.9 nichts mehr fehlt. `tools/rib-kernel49` baut `out/pre3/k49/Pre3-49.uImage` aus Googles Android-Kernel 4.9.337, der Chip-Unterstützung aus Linux 3.16 (der letzten Version, die sie noch hatte) und `tools/rib49`.
+
+`tools/rib49/emulate.py` startet das Image in QEMU mit Speicher an denselben Adressen wie im Pre 3 und einem Ersatz für das Modem. Das zeigt frühe Abstürze ohne Telefon, reicht aber nur bis zum ersten Warten, weil es keine Interrupts gibt. Immer zuerst laufen lassen.
+
+`tools/rib-try49 IMAGE SCHRITTE` startet das Image einmal aus dem RAM und spricht danach über USB mit dem ersten Programm: Protokoll lesen, Programme schicken und ausführen.
+
+Auf dem Telefon geprüft am 20.12.2026: Start, 452 MB Speicher (350 MB beschrieben und fehlerfrei gelesen), Zeitgeber, Takte und Spannungsregler über das Modem, USB zwei Sekunden nach dem Start, Neustart von selbst.
+
+- Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
+- Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.
+- `CONFIG_AUTO_ZRELADDR` muss aus sein. Sonst entpackt sich der Kernel nach 0x8000 statt 0x208000 und hängt sofort.
