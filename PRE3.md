@@ -656,6 +656,8 @@ Den Schlaf steuert `tools/rib49/modem/rib_sleep.c`. Das Modem schaltet den Proze
 
 Geprüft sind Schlafzeiten von 3 bis 40 Sekunden. Arbeitsspeicher und Uhr stimmen danach. Interner Speicher, Display-Ansteuerung, Tasten und die Rettung bei einem Hänger laufen weiter, die USB-Verbindung bleibt nutzbar. Nicht geprüft sind das Wecken durch Einschalttaste oder Wecker, Stunden am Stück und der Verbrauch. Dem Modem muss der Kernel sagen, dass der Arbeitsspeicher seinen Inhalt behalten soll (`MEMORY_KEEPS_DATA`).
 
+Der interne Speicher behält im Schlaf seinen Strom. Linux meldete ihn danach trotzdem wie einen neuen an, das dauerte eine halbe Sekunde. `patch-mmc` weckt ihn stattdessen in etwa 50 Millisekunden. Antwortet er nicht, folgt die volle Anmeldung; dieser Rückfallweg ist nicht geprüft.
+
 Es fehlen: WLAN, Ton, Kameras, Grafik und die Einstellungen für Android.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.

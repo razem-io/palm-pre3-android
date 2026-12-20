@@ -65,3 +65,45 @@ grep -q 'CONFIG_MMC_MSM)' $d/Makefile || echo 'obj-$(CONFIG_MMC_MSM)		+= msm_sdc
 f=arch/arm/mach-msm/devices-msm7x30.c
 grep -q SDC2_CLK $f || sed -i 's/^\tCLK_PCOM("sdac_clk",.*/&\n\tCLK_PCOM("sdc_clk",\tSDC2_CLK,\t"msm_sdcc.2", OFF),\n\tCLK_PCOM("sdc_pclk",\tSDC2_P_CLK,\t"msm_sdcc.2", OFF),/' $f
 grep -q SDC2_P_CLK $f
+# The internal storage keeps its power in sleep. Waking it takes milliseconds,
+# setting it up like a new one half a second.
+f=drivers/mmc/core/mmc.c
+grep -q rib_wake_card $f || perl -0pi -e '
+$a = s/(static int _mmc_suspend\(struct mmc_host \*host, bool is_suspend\)\n)/static struct mmc_ios rib_kept;
+
+static int rib_wake_card(struct mmc_host *host)
+{
+	struct mmc_card *card = host->card;
+	struct mmc_command cmd = {
+		.opcode	= MMC_SLEEP_AWAKE,
+		.arg	= card->rca << 16,
+		.flags	= MMC_RSP_R1B | MMC_CMD_AC,
+	};
+	int err;
+
+	if (!rib_kept.clock)
+		return -ENODATA;
+	host->ios = rib_kept;
+	rib_kept.clock = 0;
+	host->ops->set_ios(host, &host->ios);
+	mmc_delay(1);
+	err = mmc_wait_for_cmd(host, &cmd, 0);
+	if (!err) {
+		mmc_delay(DIV_ROUND_UP(card->ext_csd.sa_timeout, 10000));
+		err = mmc_select_card(card);
+	}
+	if (err) {
+		pr_warn("%s: does not wake up (%d), starting it again\\n",
+			mmc_hostname(host), err);
+		mmc_power_off(host);
+		mmc_power_up(host, card->ocr);
+	}
+	return err;
+}
+
+$1/;
+$b = s/\telse if \(mmc_can_sleep\(host->card\)\)\n\t\terr = mmc_sleep\(host\);/\telse if (mmc_can_sleep(host->card)) {\n\t\terr = mmc_sleep(host);\n\t\tif (!err && is_suspend && !mmc_card_is_removable(host))\n\t\t\trib_kept = host->ios;\n\t}/;
+$c = s/(\tmmc_power_up\(host, host->card->ocr\);\n)\terr = mmc_init_card\(host, host->card->ocr, host->card\);\n(\tmmc_card_clr_suspended)/$1\terr = rib_wake_card(host);\n\tif (err)\n\t\terr = mmc_init_card(host, host->card->ocr, host->card);\n$2/;
+die "storage sleep $a $b $c" unless "$a$b$c" eq "111";
+' $f
+grep -q rib_wake_card $f
