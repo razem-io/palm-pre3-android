@@ -41,7 +41,15 @@ void rib_restart(unsigned int reason)
 
 static void rib_board_restart(enum reboot_mode mode, const char *cmd)
 {
-	rib_restart(0x77665501);
+	unsigned int reason = 0x77665501, code;
+
+	if (cmd && !strncmp(cmd, "bootloader", 10))
+		reason = 0x77665500;
+	else if (cmd && !strncmp(cmd, "recovery", 8))
+		reason = 0x77665502;
+	else if (cmd && !strncmp(cmd, "oem-", 4) && !kstrtouint(cmd + 4, 16, &code))
+		reason = 0x6f656d00 | (code & 0xff);
+	rib_restart(reason);
 }
 
 static void rib_power_off(void)
