@@ -117,7 +117,9 @@ static int prepare81(int fd){
         sha_fd(f,0,lseek(f,0,SEEK_END),hex);
         close(f);
         if(strncmp(hex,head+8,64))return 6;
+        command("alive 600");	/* this takes minutes */
         if(unpack())return 40;
+        command("alive 300");
         f=open(STORE81"/system.sha",O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
         if(f<0||write(f,hex,64)!=64||fsync(f))return 7;
         close(f);
@@ -130,7 +132,7 @@ static int prepare81(int fd){
 }
 static void android81(int fd){
     char s[100];
-    command("alive 900");
+    command("alive 600");
     errno=0;
     int bad=prepare81(fd);
     snprintf(s,sizeof s,"RIB34_ANDROID error=%d errno=%d\n",bad,bad?errno:0);

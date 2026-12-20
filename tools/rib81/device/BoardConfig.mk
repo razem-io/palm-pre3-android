@@ -37,3 +37,6 @@ BOARD_FLASH_BLOCK_SIZE := 512
 
 # Programs are compiled on the Mac. The phone would need minutes.
 WITH_DEXPREOPT := true
+# A build for developers would leave out all apps, even the ones always on the
+# screen, and the phone would interpret them.
+WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY := false

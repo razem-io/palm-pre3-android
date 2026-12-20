@@ -54,5 +54,8 @@ PRODUCT_PROPERTY_OVERRIDES += \
     debug.sf.nobootanimation=1 \
     persist.sys.sdcardfs=force_off
 
-# What is on the screen all the time is compiled completely.
-PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Trebuchet Settings LatinIME
+# Everything with a window is compiled completely, the rest only prepared.
+PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Trebuchet Settings LatinIME \
+    Calendar Contacts Dialer DeskClock DocumentsUI Eleven Email ExactCalculator \
+    Gallery2 Jelly Recorder webview Camera2 MediaProvider ContactsProvider \
+    PackageInstaller TeleService Telecom
