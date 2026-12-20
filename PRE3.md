@@ -29,6 +29,14 @@ Für einzelne Apps zuerst Verzeichnis, Paket, Dienste, Rechte und zugehörige Da
 
 `tools/pre3-doctor` lädt den [webOS Doctor für Pre 3 WR 2.2.4](https://archive.org/details/webOSDoctors) und prüft die Archivprüfsumme sowie die ZIP-Struktur. Es startet keine Java-Anwendung. `tools/pre3-match VERZEICHNIS` vergleicht Build-Kennung, boot.bin, Kernel und Kernel-Konfiguration im Paket mit der Gerätesicherung. Das Paket ist ein Werkswiederherstellungsweg und kann Daten löschen. Es stellt die individuellen Apps und Einstellungen nicht wieder her. Eine Wiederherstellung am Gerät wurde nicht durchgeführt.
 
+### webOS aus der eigenen Sicherung zurückholen
+
+`tools/pre3-restore SICHERUNG` schreibt `/boot` und den Medienbereich von webOS so zurück, wie sie in `mmcblk0.img` stehen. Nur dort liegt Android, alles andere hat die Installation nie verändert. Das Skript bringt das Telefon selbst in bootie und startet von dort das Setup-Abbild (`tools/rib49/setup.c`, gebaut von `tools/rib-kernel49` als `Pre3-49-setup.uImage`). Es schreibt nur, wenn Partitionstabelle, bootie und LVM-Metadaten mit der Sicherung übereinstimmen, schickt nur abweichende MiB-Blöcke, liest jeden zurück und vergleicht am Ende beide Bereiche vollständig. Der Kernel erlaubt im Modus 2 der Schreibsperre nur `/boot` und einen Bereich hinter den LVM-Metadaten, den das Setup-Programm nennt.
+
+`--check` vergleicht nur und misst die Leitung. Am 20.12.2026 auf dem Telefon: Sicherung erkannt, 5224 von 5536 MiB im Medienbereich und 15 von 32 MiB in `/boot` weichen ab, Vergleich 267 s, USB 6,8 MiB/s. Ein Zurückholen dauert damit etwa 25 Minuten. Mit `--test-disk DATEI` läuft das Setup-Programm in Docker gegen eine Kopie: Eine absichtlich veränderte Kopie war danach Byte für Byte gleich der Sicherung, Schreibversuche außerhalb der erlaubten Bereiche wurden abgelehnt, und eine Kopie mit anderer Partitionstabelle wurde nicht angefasst. Am Telefon wirklich zurückgeschrieben wurde noch nicht.
+
+Vorsicht: Ein aus dem RAM gestarteter Kernel startet nach 130 Sekunden neu, wenn das Programm sich nicht über `rib_test` (`alive`) meldet.
+
 ## Offline-Entwicklung
 
 ```sh

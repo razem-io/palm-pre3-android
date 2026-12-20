@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Bring webOS back onto a Pre 3 from its own backup (tools/pre3-backup).
+
+Android lives only in two places of the internal storage: /boot (p14) and the
+volume that webOS uses for its USB drive (media). Everything else, webOS with
+its apps and settings, stays untouched while Android is installed. This script
+writes exactly these two places back as they are in the backup's
+mmcblk0.img. Afterwards the phone starts webOS as on the day of the backup;
+files that were added to the USB drive later are gone, and so is Android.
+
+It only works with a backup of the same phone: the partition table, bootie and
+the LVM metadata must be the same as in the backup, or nothing is written.
+
+    tools/pre3-restore backups/pre3-YYYYMMDD-HHMMSS
+
+The phone may run Android, webOS or be in bootie. Only blocks that differ are
+sent, every block is checked after writing, and at the end both places are
+compared once more as a whole. If anything goes wrong, the phone can always be
+started into bootie by hand (hold volume up while switching it on) and the
+script be run again.
+
+--test-disk FILE runs the setup program on this computer (in Docker) against a
+copy of a storage instead of the phone."""
+import argparse, hashlib, os, subprocess as sp, sys, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pre3lib as p
+from pre3lib import MiB, say
+
+a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument('backup', type=Path)
+a.add_argument('--yes', action='store_true', help='do not ask before writing')
+a.add_argument('--check', action='store_true', help='only compare and measure, write nothing')
+a.add_argument('--image', default=p.SETUP_IMAGE, help='setup image for bootie')
+a.add_argument('--test-disk', type=Path, help=argparse.SUPPRESS)
+a.add_argument('--skip-sum', action='store_true', help='do not check the backup against SHA256SUMS')
+args = a.parse_args()
+
+# The backup and what it says about the phone.
+img_path = args.backup / 'mmcblk0.img'
+device = (args.backup / 'device.txt').read_text().splitlines()
+sectors = int(device[3])
+parts = {w[0]: (int(w[1]), int(w[2])) for w in (l.split() for l in device)
+         if len(w) == 3 and w[0].startswith('mmcblk0p') and w[1].isdigit()}
+if img_path.stat().st_size != sectors * 512:
+    sys.exit('mmcblk0.img does not have the size of the storage in device.txt')
+if not args.skip_sum:
+    say('checking the backup')
+    want = [l.split()[0] for l in (args.backup / 'SHA256SUMS').read_text().splitlines() if l.endswith(' mmcblk0.img')]
+    with img_path.open('rb') as f:
+        if [hashlib.file_digest(f, 'sha256').hexdigest()] != want:
+            sys.exit('mmcblk0.img does not match SHA256SUMS')
+img = img_path.open('rb')
+boot = parts['mmcblk0p14']
+media = p.lvm_volume(img, parts['mmcblk0p15'][0], 'media')
+same = {'partition table': (0, 1), 'bootie': parts['mmcblk0p12'], 'LVM metadata': (parts['mmcblk0p15'][0], 2048)}
+say(f'/boot: sectors {boot[0]}+{boot[1]}, media: {media[0]}+{media[1]} ({media[1] // MiB} MiB)')
+
+if not args.yes and not args.check:
+    print(f'\nThis writes /boot and the USB drive of webOS back as they were in {args.backup.name}.\n'
+          'Android and everything stored in it will be gone from the phone.\n'
+          'Type RESTORE to go on: ', end='', flush=True)
+    if input().strip() != 'RESTORE':
+        sys.exit('Nothing was changed.')
+
+# The line to the setup program.
+child = None
+if args.test_disk:
+    host = p.ROOT / 'out/pre3/setup-host'
+    child = sp.Popen(['docker', 'run', '--rm', '-i', '--network', 'none',
+                      '-v', f'{host}:/setup:ro', '-v', f'{args.test_disk.resolve()}:/disk',
+                      'webos-android:pre3', '/setup', '/disk'], stdin=sp.PIPE, stdout=sp.PIPE)
+    os.set_blocking(child.stdout.fileno(), False)
+    s = p.Setup(child.stdout.fileno(), child.stdin.fileno())
+    s.expect('SETUP_READY', 60)
+else:
+    p.to_bootie()
+    say('starting the setup image')
+    s = p.start_setup(args.image)
+
+def differing(where):
+    """The MiB blocks where the phone is not as in the backup."""
+    at, count = where
+    phone = s.hashes(at, count)
+    mine = p.sha_parts(img, at, count)
+    return [a for a in sorted(mine) if phone.get(a) != mine[a]]
+
+begin = time.monotonic()
+try:
+    n, p14, p15 = s.who()
+    if (n, p14, p15[0]) != (sectors, boot, parts['mmcblk0p15'][0]):
+        raise RuntimeError(f'the phone does not have the layout of the backup: {n} {p14} {p15}')
+    for name, (at, count) in same.items():
+        if s.hashes(at, count, count) != p.sha_parts(img, at, count, count):
+            raise RuntimeError(f'{name} differs from the backup: is it a backup of this phone?')
+    say('the phone matches the backup')
+    if args.check:
+        todo = 0
+        for name, where in (('media', media), ('/boot', boot)):
+            t = time.monotonic()
+            n = len(differing(where))
+            todo += n
+            say(f'{name}: {n} of {-(-where[1] // MiB)} MiB differ, compared in {time.monotonic() - t:.0f} s')
+        rate = 16 / sum(s.sink(os.urandom(4 << 20)) for _ in range(4))
+        say(f'USB: {rate:.1f} MiB/s, writing would take about {todo / rate / 60:.0f} minutes')
+        s.bye('restart')
+        sys.exit(0)
+    s.area(media[0], media[0] + media[1])
+
+    # /boot last: until then the phone does not try to start webOS.
+    for name, where in (('media', media), ('/boot', boot)):
+        say(f'comparing {name}')
+        todo = differing(where)
+        say(f'{name}: {len(todo)} of {-(-where[1] // MiB)} MiB differ')
+        t = time.monotonic()
+        for i, at in enumerate(todo):
+            count = min(MiB, where[0] + where[1] - at)
+            img.seek(at * 512)
+            s.write(at, img.read(count * 512))
+            if i % 64 == 63 or i == len(todo) - 1:
+                rate = (i + 1) / max(time.monotonic() - t, .1)
+                say(f'  {i + 1}/{len(todo)} MiB written, {rate:.1f} MiB/s')
+    say('checking everything once more')
+    left = differing(media) + differing(boot)
+    if left:
+        raise RuntimeError(f'{len(left)} MiB still differ after writing')
+    say(f'webOS is back, {time.monotonic() - begin:.0f} s. The phone starts it now.')
+    s.bye('restart')
+except Exception as e:
+    say('STOPPED:', e)
+    say('Start the script again, it goes on where it stopped. If the phone hangs, hold volume up while switching it on to reach bootie.')
+    if child is None:
+        try:
+            s.bye('bootie')
+        except Exception:
+            pass
+    sys.exit(1)
+finally:
+    if child:
+        child.stdin.close()
+        child.wait(timeout=30)

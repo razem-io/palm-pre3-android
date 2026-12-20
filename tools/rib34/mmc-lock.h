@@ -10,7 +10,31 @@
 #define RIB_DATA_START	4147968U	/* file system for user data */
 #define RIB_DATA_END	14437120U
 
+/* Mode 2 is for the setup image (tools/rib49/setup.c), which restores webOS
+ * and installs Android: /boot and one area that it names, which must lie
+ * behind the LVM metadata of p15 (it starts at 1133184, the first extent
+ * 16512 sectors later). */
+#define RIB_EXTENTS_START 1149696U
+
 static int rib_mmc_write;
+static unsigned int rib_mmc_area_start, rib_mmc_area_end;
+#ifdef module_param
+module_param(rib_mmc_area_start, uint, 0600);
+module_param(rib_mmc_area_end, uint, 0600);
+#endif
+
+static int rib_mmc_setup(unsigned first, unsigned count)
+{
+	if (!count)
+		return 0;
+	if (first >= RIB_BOOT_START && first < RIB_BOOT_END &&
+	    count <= RIB_BOOT_END - first)
+		return 1;
+	return rib_mmc_area_start >= RIB_EXTENTS_START &&
+	       rib_mmc_area_end > rib_mmc_area_start &&
+	       first >= rib_mmc_area_start && first < rib_mmc_area_end &&
+	       count <= rib_mmc_area_end - first;
+}
 
 static int rib_mmc_inside(unsigned first, unsigned count)
 {
@@ -39,7 +63,9 @@ static int rib_mmc_allowed(unsigned opcode, unsigned arg, unsigned count)
 	case 41: case 52: case 55:	/* probing for SD and SDIO cards */
 		return 1;
 	case 24: case 25:		/* write one block, write many blocks */
-		return rib_mmc_write && rib_mmc_inside(arg, count);
+		if (rib_mmc_write == 2)
+			return rib_mmc_setup(arg, count);
+		return rib_mmc_write == 1 && rib_mmc_inside(arg, count);
 	case 6:
 		/* SWITCH "write byte" for settings lost at power off:
 		 * erase group size, bus width, timing, power class. */

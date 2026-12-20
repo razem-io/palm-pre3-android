@@ -132,5 +132,10 @@ mk KCFLAGS="-Wno-error" zImage > /out/build-internal.log 2>&1 || { tail -20 /out
 cp arch/arm/boot/zImage /out/zImage-internal
 mkimage -A arm -O linux -T kernel -C none -a 0x208000 -e 0x208000 -n Pre3-4.9-internal -d /out/zImage-internal /out/Pre3-49-internal.uImage
 arm-linux-gnueabi-objdump -h vmlinux | grep -E "head[.]text +[0-9a-f]+ +c0008000 "
-mkimage -A arm -O linux -T kernel -C none -a 0x208000 -e 0x208000 -n Pre3-4.9 -d /out/zImage /out/Pre3-49.uImage'
+mkimage -A arm -O linux -T kernel -C none -a 0x208000 -e 0x208000 -n Pre3-4.9 -d /out/zImage /out/Pre3-49.uImage
+# The setup image restores webOS and installs Android (tools/pre3-restore).
+arm-linux-gnueabi-gcc -static -s -Os -Wall -I/rib34 -o /init /rib49/setup.c
+printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
+mk KCFLAGS="-Wno-error" zImage > /out/build-setup.log 2>&1 || { tail -20 /out/build-setup.log; exit 1; }
+mkimage -A arm -O linux -T kernel -C none -a 0x208000 -e 0x208000 -n Pre3-4.9-setup -d arch/arm/boot/zImage /out/Pre3-49-setup.uImage'
 shasum -a 256 "$out"/Pre3-49*.uImage
