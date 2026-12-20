@@ -54,3 +54,8 @@ grep -q SDC3_P_CLK $f
 f=drivers/net/wireless/ath/ath6kl/sdio.c
 sed -i 's/func->enable_timeout = 100;/func->enable_timeout = 1000;/' $f
 test "$(grep -c 'func->enable_timeout = 1000;' $f)" = 1
+# After each lost connection the kernel asks a helper for the rules of the
+# country. Android 8.1 has none, and the question counts as a reason to wake up:
+# as sleep ends the connection, the phone would never get to sleep.
+sed -i 's/^\tbool "support CRDA" if CFG80211_INTERNAL_REGDB$/\tbool "support CRDA"/' net/wireless/Kconfig
+grep -q '^	bool "support CRDA"$' net/wireless/Kconfig
