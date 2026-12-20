@@ -66,3 +66,7 @@ PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Trebuchet Settings LatinIME \
     Calendar Contacts Dialer DeskClock DocumentsUI Eleven Email ExactCalculator \
     Gallery2 Jelly Recorder webview Camera2 MediaProvider ContactsProvider \
     PackageInstaller TeleService Telecom
+
+# Sounds of keys, lock, camera and battery.
+PRODUCT_COPY_FILES += $(foreach s,Dock Undock Effect_Tick KeypressDelete KeypressInvalid KeypressReturn KeypressSpacebar KeypressStandard Lock Unlock LowBattery Trusted VideoRecord VideoStop camera_click camera_focus,\
+    frameworks/base/data/sounds/effects/ogg/$(s).ogg:system/media/audio/ui/$(s).ogg)
