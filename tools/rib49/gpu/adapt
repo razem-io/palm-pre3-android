@@ -1,0 +1,47 @@
+#!/bin/bash
+# The graphics driver from Linux 3.4 in directory $1, changed for 4.9.
+set -euo pipefail
+cd "$1"
+perl -0pi -e '
+# Numbers are given out in one call since 3.9.
+$a = s/\twhile \(1\) \{\n\t\tif \(idr_pre_get\(&process->mem_idr.*?\n\t\}\n(\tentry->priv = process;)/\tidr_preload(GFP_KERNEL);
+	spin_lock(&process->mem_lock);
+	\/* Allocate the ID but do not attach the pointer just yet *\/
+	ret = idr_alloc(&process->mem_idr, NULL, 1, 0, GFP_NOWAIT);
+	spin_unlock(&process->mem_lock);
+	idr_preload_end();
+	if (ret < 0)
+		goto err_put_proc_priv;
+	entry->id = ret;
+$1/s;
+$b = s/\twhile \(1\) \{\n\t\tif \(idr_pre_get\(&device->context_idr.*?\n\t\}\n\n\tif \(ret\)\n\t\tgoto func_end;\n/\tidr_preload(GFP_KERNEL);
+	write_lock(&device->context_lock);
+	id = idr_alloc(&device->context_idr, context, 1, 0, GFP_NOWAIT);
+	context->id = id;
+	write_unlock(&device->context_lock);
+	idr_preload_end();
+
+	ret = id < 0 ? id : 0;
+	if (ret)
+		goto func_end;
+/s;
+$c = s/get_user_pages\(current, current->mm,\n(\t+paddr.*?,\n)\t+!\(memdesc->flags & KGSL_MEMFLAGS_GPUREADONLY\),\n\t+0, pages, NULL\)/get_user_pages(\n$1\t\t\t\tmemdesc->flags & KGSL_MEMFLAGS_GPUREADONLY ?\n\t\t\t\t0 : FOLL_WRITE, pages, NULL)/;
+$d = s/->f_dentry->d_inode/->f_path.dentry->d_inode/g;
+# The graphics part rests by itself when nothing is drawn.
+$e = s/void kgsl_early_suspend_driver\(.*?\nEXPORT_SYMBOL\(kgsl_early_suspend_driver\);\n//s;
+$f = s/void kgsl_late_resume_driver\(.*?\nEXPORT_SYMBOL\(kgsl_late_resume_driver\);\n//s;
+die "kgsl $a $b $c $d $e $f" unless $a && $b && $c && $d && $e && $f;
+' kgsl.c
+sed -i '/struct early_suspend display_off;/d' kgsl_device.h
+sed -i '/register_early_suspend(/d' kgsl_pwrctrl.c
+perl -0pi -e '
+$a = s/static inline int adreno_of_read_property\(.*?(#ifdef CONFIG_MSM_OCMEM)/static inline int adreno_of_get_pdata(struct platform_device *pdev)
+{
+	return -ENODEV;
+}
+
+$1/s;
+# Its variable would hide the one inside the macros of 4.9, see compat/gpu.h.
+$b = s/#define kgsl_wait_event_interruptible_timeout\(.*?\n\}\)\n//s;
+die "adreno $a $b" unless "$a$b" eq "11";
+' adreno.c

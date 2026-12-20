@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build Linux 4.9 for the Pre 3: out/pre3/k49/Pre3-49.uImage for tests from
-# RAM. The base is Google's Android 4.9. Linux 3.16, the last version with this
-# chip, adds arch/arm/mach-msm, which tools/rib49 adapts.
+# RAM and Pre3-49-internal.uImage, which starts the installed Android 8.1. The
+# base is Google's Android 4.9. Linux 3.16, the last version with this chip,
+# adds arch/arm/mach-msm, which tools/rib49 adapts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$PWD/out/pre3/k49"
@@ -34,6 +35,15 @@ cd /old/drivers/video/msm
 cp mddi.c mddi_nt35560.c mddihost.c mddihosti.c mdp.c mdp4_overlay.c mdp4_overlay_mddi.c mdp4_util.c mdp_cursor.c \
     mdp_dma.c mdp_dma_s.c mdp_dma_tv.c mdp_vsync.c msm_fb.c msm_fb_panel.c *.h ../../leds/leds-lm3528.c ../../../include/linux/i2c_lm3528_led.h /new/
 cp ../../../include/linux/msm_mdp.h /new/linux_msm_mdp.h'
+# The graphics driver and the lock for graphics memory of the Adreno files.
+mkdir -p "$out/from34/gpu"
+docker run --rm --network none -v rib-k34n:/old:ro -v "$out/from34/gpu:/new" webos-android:pre3 bash -ec '
+cd /old/drivers/gpu/msm
+mkdir -p /new/compat/{linux,mach}
+cp kgsl.c kgsl_{trace,sharedmem,pwrctrl,pwrscale,mmu,gpummu,snapshot,events,debugfs}.c \
+    adreno.c adreno_{ringbuffer,drawctxt,postmortem,snapshot,debugfs}.c adreno_a[23]xx{,_trace,_snapshot}.c *.h /old/drivers/base/genlock.c /new/
+cp /old/include/linux/{genlock,msm_kgsl}.h /new/compat/linux/
+cp /old/arch/arm/mach-msm/include/mach/kgsl.h /new/compat/mach/'
 mkdir -p "$out/from34/input"
 docker run --rm --network none -v rib-k34n:/old:ro -v "$out/from34/input:/new" webos-android:pre3 bash -ec '
 cd /old
@@ -49,13 +59,13 @@ cd /old/arch/arm/mach-msm
 mkdir -p /new/compat/{mach,linux,asm}
 cp scorpion_arch_init.S smd.c smd_debug.c smd_private.[ch] smd_pkt.c smd_tty.c smd_qmi.c smd_nmea.c smd_rpcrouter.[ch] smd_rpcrouter_{clients,device,servers,xdr}.c \
     rpcrouter_smd_xprt.c smem_log.c remote_spinlock.c modem_notifier.[ch] rpc_server_time_remote.[ch] rpc_server_dog_keepalive.c rpc_dog_keepalive.c \
-    smd_rpc_sym.[ch] /old/drivers/rtc/rtc-msm.c /old/drivers/i2c/busses/i2c-msm.c /new/
-cp include/mach/{msm_smd,msm_smsm,msm_rpcrouter,remote_spinlock,smem_log,subsystem_notif,msm_ipc_logging,peripheral-loader,dal}.h /new/compat/mach/
+    smd_rpc_sym.[ch] dal.c dal_axi.c /old/drivers/rtc/rtc-msm.c /old/drivers/i2c/busses/i2c-msm.c /new/
+cp include/mach/{msm_smd,msm_smsm,msm_rpcrouter,remote_spinlock,smem_log,subsystem_notif,msm_ipc_logging,peripheral-loader,dal,dal_axi}.h /new/compat/mach/
 cp /old/include/linux/{msm_rpcrouter,msm_smd_pkt,remote_spinlock,rtc-msm}.h /new/compat/linux/
 cp /old/arch/arm/include/asm/remote_spinlock.h /new/compat/asm/'
 git -C sources/kernel316 show "$(lock kernel316):drivers/gpio/gpio-msm-v1.c" > "$out/from316/gpio-msm-v1.c"
 git -C sources/kernel34n show "$(lock kernel34n):drivers/i2c/busses/i2c-qup.c" > "$out/from34/i2c-qup.c"
-docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib49:/rib49:ro" -v "$PWD/tools/rib34:/rib34:ro" -v "$out:/out" webos-android:pre3 bash -ec '
+docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib49:/rib49:ro" -v "$PWD/tools/rib34:/rib34:ro" -v "$PWD/tools/rib-clock.h:/usr/local/include/rib-clock.h:ro" -v "$out:/out" webos-android:pre3 bash -ec '
 cd /src
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
 mk() { make -j8 HOSTCFLAGS="-O2 -fcommon -w" "$@"; }
@@ -67,18 +77,19 @@ bash /rib49/patch-input
 bash /rib49/patch-modem
 bash /rib49/patch-sleep
 bash /rib49/patch-wifi
+bash /rib49/patch-gpu
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 mk allnoconfig > /out/config.log 2>&1 || { tail -20 /out/config.log; exit 1; }
 # Choices hide later options, so a second round may find more.
 for round in 1 2 3; do
-    grep -vE "^(#|$)" /rib49/config | while IFS="=" read -r k v; do
+    cat /rib49/config | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
         sed -i "/^$k=/d; /^# $k is not set/d" .config
         if test "$v" = n; then echo "# $k is not set"; else echo "$k=$v"; fi >> .config
     done
     mk olddefconfig > /out/config.log 2>&1
 done
-grep -vE "^(#|$)" /rib49/config | while IFS="=" read -r k v; do
+cat /rib49/config | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
     if test "$v" = n; then
         if grep -q "^$k=" .config; then echo "still on: $k"; fi
     else grep -qxF "$k=$v" .config || echo "not set: $k=$v"; fi
@@ -87,6 +98,15 @@ cp .config /out/config
 mk -k KCFLAGS="-Wno-error" zImage > /out/build.log 2>&1 || { grep -nE "error|undefined|multiple|No rule" /out/build.log | head -40; exit 1; }
 cp arch/arm/boot/zImage System.map /out/
 cp vmlinux /out/
+grep -q "rib: refused" <(strings vmlinux)
+cp drivers/mmc/host/msm_sdcc.c /out/msm_sdcc-locked.c
+# The same kernel again for the installed Android. Its first program, the one
+# of the 3.4 port, and the mark are the only difference.
+arm-linux-gnueabi-gcc -static -s -Os -Wall -I/usr/local/include -o /init /rib34/init.c
+echo "file /rib-internal /rib34/layout.h 0400 0 0" >> /ram.list
+mk KCFLAGS="-Wno-error" zImage > /out/build-internal.log 2>&1 || { tail -20 /out/build-internal.log; exit 1; }
+cp arch/arm/boot/zImage /out/zImage-internal
+mkimage -A arm -O linux -T kernel -C none -a 0x208000 -e 0x208000 -n Pre3-4.9-internal -d /out/zImage-internal /out/Pre3-49-internal.uImage
 arm-linux-gnueabi-objdump -h vmlinux | grep -E "head[.]text +[0-9a-f]+ +c0008000 "
 mkimage -A arm -O linux -T kernel -C none -a 0x208000 -e 0x208000 -n Pre3-4.9 -d /out/zImage /out/Pre3-49.uImage'
-shasum -a 256 "$out/Pre3-49.uImage"
+shasum -a 256 "$out"/Pre3-49*.uImage

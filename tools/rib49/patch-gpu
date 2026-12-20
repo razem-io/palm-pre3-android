@@ -1,0 +1,102 @@
+#!/bin/bash
+# Inside the 4.9 tree: the graphics driver of the 3.4 port, which the Adreno
+# files for Android need, and the calls for ashmem that belong to it.
+# /out/from34/gpu holds the files of 3.4.
+set -euo pipefail
+d=drivers/gpu/rib
+tmp=$(mktemp -d)
+cp -r /out/from34/gpu/. "$tmp/"
+cp -r /rib49/gpu/. "$tmp/"
+bash "$tmp/adapt" "$tmp"
+rm "$tmp/adapt"
+(cd "$tmp"; find . -type f) | while read -r f; do
+    mkdir -p "$d/$(dirname "$f")"
+    cmp -s "$tmp/$f" "$d/$f" || cp "$tmp/$f" "$d/$f"
+done
+grep -q GPU_RIB drivers/video/Kconfig || perl -0pi -e 's/\nsource "drivers\/gpu\/drm\/Kconfig"\n/\nconfig GPU_RIB\n\tbool "Graphics driver of the Palm Pre 3"\n\tdepends on RIB_MODEM && ASHMEM && REGULATOR\n\tselect GENERIC_ALLOCATOR\n\n$&/ == 1 or die "gpu Kconfig"' drivers/video/Kconfig
+grep -q GPU_RIB drivers/gpu/Makefile || echo 'obj-$(CONFIG_GPU_RIB)	+= rib/' >> drivers/gpu/Makefile
+
+# Clocks under the names of 3.4.
+f=arch/arm/mach-msm/devices-msm7x30.c
+for c in "grp_clk core_clk" "grp_pclk iface_clk" "imem_clk mem_clk"; do
+    set -- $c
+    sed -i "s/CLK_PCOM(\"$1\",\(.*\),[[:space:]]*NULL, /CLK_PCOM(\"$2\",\1, \"kgsl-3d0.0\", /" $f
+done
+# One entry per clock; the vote for the speed of the memory is in rib_gpu.c.
+sed -i '/EBI1_FIXED_CLK/d' $f
+h=arch/arm/mach-msm/clock-pcom.h
+grep -q P_EBI1_FIXED_CLK $h || sed -i 's/^#define P_EBI1_CLK.*/&\n#define P_EBI1_FIXED_CLK	111/' $h
+test "$(grep -c '"kgsl-3d0\.0"' $f)" = 3
+
+f=drivers/staging/android/ashmem.c
+grep -q 'rib:' $f || perl -0pi -e '
+$a = s/(static long ashmem_ioctl\(struct file \*file)/\/* rib: clean the processor cache for the graphics part *\/
+static int ashmem_cache_op(struct ashmem_area *asma, unsigned int cmd)
+{
+	struct vm_area_struct *vma;
+	int ret = -EINVAL;
+
+	down_read(&current->mm->mmap_sem);
+	for (vma = current->mm->mmap; vma; vma = vma->vm_next)
+		if (asma->file && vma->vm_file == asma->file && !vma->vm_pgoff)
+			break;
+	if (vma && asma->size <= vma->vm_end - vma->vm_start) {
+		const void *start = (void *)vma->vm_start;
+
+		if (cmd == ASHMEM_CACHE_FLUSH_RANGE)
+			dmac_flush_range(start, start + asma->size);
+		else
+			dmac_map_area(start, asma->size,
+				      cmd == ASHMEM_CACHE_CLEAN_RANGE ?
+				      DMA_TO_DEVICE : DMA_FROM_DEVICE);
+		ret = 0;
+	}
+	up_read(&current->mm->mmap_sem);
+	return ret;
+}
+
+static const struct file_operations ashmem_fops;
+
+int get_ashmem_file(int fd, struct file **filp, struct file **vm_file,
+		    unsigned long *len)
+{
+	struct file *file = fget(fd);
+	struct ashmem_area *asma;
+
+	*filp = NULL;
+	*vm_file = NULL;
+	if (!file)
+		return -EBADF;
+	if (file->f_op != &ashmem_fops) {
+		fput(file);
+		return -EINVAL;
+	}
+	asma = file->private_data;
+	*filp = file;
+	*vm_file = asma->file;
+	*len = asma->size;
+	return 0;
+}
+
+void put_ashmem_file(struct file *file)
+{
+	fput(file);
+}
+
+$1/;
+$b = s/(\tcase ASHMEM_PURGE_ALL_CACHES:)/\tcase ASHMEM_CACHE_FLUSH_RANGE:
+	case ASHMEM_CACHE_CLEAN_RANGE:
+	case ASHMEM_CACHE_INV_RANGE:
+		ret = ashmem_cache_op(asma, cmd);
+		break;
+$1/;
+$c = s/(#include "ashmem.h"\n)/$1#include <linux\/dma-mapping.h>
+#include <asm\/cacheflush.h>
+#include "..\/..\/..\/arch\/arm\/mm\/dma.h"
+
+#define ASHMEM_CACHE_FLUSH_RANGE	_IO(__ASHMEMIOC, 11)
+#define ASHMEM_CACHE_CLEAN_RANGE	_IO(__ASHMEMIOC, 12)
+#define ASHMEM_CACHE_INV_RANGE		_IO(__ASHMEMIOC, 13)
+/;
+die "ashmem $a$b$c" unless "$a$b$c" eq "111";
+' $f

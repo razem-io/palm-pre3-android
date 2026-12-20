@@ -68,3 +68,17 @@ for f in proccomm-regulator.c proccomm-regulator.h board-msm7x30-regulator.c boa
     cmp -s /tmp/$f $m/$f || cp /tmp/$f $m/
 done
 grep -q 'struct regulator_config' $m/proccomm-regulator.c
+
+# The processor of this chip is not quite a Cortex. Linux 3.4 set up its second
+# cache here, and waited for all memory accesses in wmb(), not only for writes.
+f=arch/arm/mm/proc-v7.S
+grep -q 'rib:' $f || perl -0pi -e 's/(\tdsb\t+@ Complete invalidations\n)/$1#ifdef CONFIG_ARCH_MSM_SCORPION
+	mov	r0, #0x33			@ rib: set L2CR1
+	mcr	p15, 3, r0, c15, c0, 3
+	mrc	p15, 0, r0, c1, c0, 1		@ no reports of cache errors
+	bic	r0, r0, #0x37
+	mcr	p15, 0, r0, c1, c0, 1
+#endif
+/ == 1 or die "proc-v7"' $f
+f=arch/arm/include/asm/barrier.h
+grep -q 'rib:' $f || perl -0pi -e 's/(#define wmb\(\)\t\t)__arm_heavy_mb\(st\)/$1__arm_heavy_mb()	\/* rib: *\// == 1 or die "wmb"' $f
