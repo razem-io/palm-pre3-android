@@ -425,7 +425,7 @@ Seit dem 19.12.2026 startet das Telefon Android 4.4.2 mit Linux 3.4 aus dem inte
 
 | Bereich (Sektoren) | Inhalt |
 |---|---|
-| 1067648 bis 1133183 | `/boot`: Kernel von webOS, 4.1.2 (`uImage-rib`) und 4.4 (`uImage-rib44`). Der Link `uImage` wählt aus. |
+| 1067648 bis 1133183 | `/boot`: Kernel von webOS, 4.1.2 (`uImage-rib`) und 8.1 (`uImage-rib81`, vorher `uImage-rib44` für 4.4). Der Link `uImage` wählt aus. |
 | 3099392 bis 3623679 | Android 4.1.2, für Linux 3.4 gesperrt |
 | 3623680 bis 4147967 | Android 4.4: Kopf mit Prüfsumme, Zähler der Startversuche, System |
 | 4147968 bis 14437119 | gemeinsames Dateisystem für Daten. 4.1.2 nutzt es direkt, 4.4 nur den Ordner `android44`. |
@@ -544,32 +544,54 @@ Fehlende Treiber liegen im Palm-Kernel 2.6.32 als Quelltext vor.
 
 ### Android 8.1
 
-LineageOS 15.1 mit Linux 3.4.113 startet seit dem 20.12.2026 bis zum Startbildschirm. Es liegt als Datei im Datenbereich (Ordner `android81`), der Kernel kommt vom Rechner. Das fest installierte Android 4.4 bleibt unberührt und startet nach jedem Neustart wieder.
+Seit der Nacht zum 20.12.2026 ist LineageOS 15.1 mit Linux 3.4.113 fest installiert und startet ohne Rechner. Es liegt im Datenbereich im Ordner `android81`, der Kernel als `uImage-rib81` in `/boot`. Dafür musste dort der Kernel von 4.4 weichen. System und Daten von 4.4 sind noch da. Nach drei unvollständigen Starts schaltet das Telefon von selbst auf Android 4.1.2 zurück.
 
 1. `tools/rib81/sync` lädt die Quellen in das Docker-Volume `rib-a81`.
 2. `tools/rib81/build systemimage` überträgt Gerätebeschreibung und Änderungen (`prepare`) und baut.
 3. `tools/rib81/pack` erzeugt das Paket. Haben sich seit dem letzten vollen Paket nur Inhalte geändert, entsteht stattdessen ein kleines Zusatzpaket. `pack full` erzwingt das volle Paket.
 4. `tools/rib-kernel34 n` baut den Kernel.
-5. `tools/rib-try34 SHA256 --android81 DATEI` startet vom Bootloader aus. Die Benutzerdaten bleiben erhalten, mit `RIB_FRESH=1` beginnt Android von vorn.
+5. `tools/rib-try34 SHA256 --android81 DATEI` startet vom Bootloader aus, zum Testen: stumm, immer wach und mit vollständigem Protokoll. Die Benutzerdaten bleiben erhalten, mit `RIB_FRESH=1` beginnt Android von vorn.
+6. Der Schritt `boot81` in DATEI installiert den Kernel. Danach startet genau das System, das zuletzt übertragen wurde. Für den Alltag vorher `pack full` benutzen.
+7. `tools/rib-try34 --attach DATEI` spricht mit dem laufenden, installierten Android.
 
-Gemessen: erster Start mit voller Übertragung und neuen Daten 328 Sekunden ab Übertragungsende, danach 55 Sekunden. Mit Zusatzpaket vergehen vom Bootloader bis zum fertigen Android 64 bis 66 Sekunden.
+Ein volles Paket ist rund 310 MB groß. Das Telefon packt es einmal in die 670 MB große Datei `system.img` aus, das dauert knapp fünf Minuten. Beim Start hängt `internal.h` die Blöcke dieser Datei direkt als eigenes Laufwerk ein (`RIB34_MAP`). Über ein Loop-Gerät läge alles doppelt im Speicher.
+
+Überholte Messung, erster Start mit voller Übertragung und neuen Daten 328 Sekunden ab Übertragungsende, danach 55 Sekunden. Mit Zusatzpaket vergehen vom Bootloader bis zum fertigen Android 64 bis 66 Sekunden.
+
+| Messung | Anfangs | Jetzt |
+|---|---|---|
+| Einstellungen, Kaltstart (Median aus 5) | 2,1 s* | 1,2 s |
+| Rechner | 2,3 s* | 1,2 s |
+| Uhr | 3,6 s* | 2,4 s |
+| Browser | 6,9 s | 3,3 s |
+| Erster Start mit leerem Programm-Cache | 172 s | 45 s |
+| Nachgeladene Speicherseiten unter Last | rund 1.300 pro Sekunde | rund 450 im ganzen Testlauf |
+| Scrollen in den Einstellungen | – | 16,7 ms Bildabstand im Median, 17,5 ms im Mittel |
+| Prozessortakt im Leerlauf mit Bildschirm | – | 122 MHz in 92 % der Zeit |
+
+\* einzelne Messung unter Speichernot.
 
 | Funktion | Ergebnis am 20.12.2026 |
 |---|---|
-| Bild | fehlerfrei, beim Scrollen in den Einstellungen im Mittel 20 ms pro Bild, 99 % unter 31 ms |
+| Bild | in Bildschirmfotos ohne Störungen, auch mit Browser und Tastatur; am Gerät noch nicht bestätigt |
 | Touch | nachgestellter Finger und Wischgesten kommen an |
 | Tastatur | alle sieben Spalten liefern Tasten |
-| WLAN | verbindet mit dem in 4.4 gespeicherten Netz, auch nach dem Schlaf |
-| Schlaf | 19,3 von 20 Sekunden in einem Stück, Bildschirm nach 1,4 Sekunden wieder an |
+| WLAN | verbindet mit dem gespeicherten Netz, Empfangsstärke wird angezeigt |
+| Sensoren | Beschleunigung, Kompass, Helligkeit und Annäherung liefern Werte; Drehen von Hand und Kompass-Abgleich ungeprüft. Einen Gyrosensor gibt es nicht |
+| Mikrofon | nimmt mit `rib-mic` auf, in einer App ungeprüft |
+| Ton | Wiedergabe läuft bis zum Treiber, hörbar noch ungeprüft |
 | Laden | wird erkannt |
-| Ton | Wiedergabe läuft bis zum Treiber, der Lautsprecher war dabei stumm |
-| Speicher | rund 200 MB frei, 5 MB Auslagerung |
 
-Offen: hörbarer Ton, Kopfhörer, Mikrofon, Telefonie, Kamera, Bluetooth und ein Dauertest. Der Kernel 3.4.113 hat die alte Weckerschnittstelle nicht mehr, deshalb läuft Android 4.4 nur mit 3.4.82. USB-Zugriff mit Root-Rechten ist noch an und muss vor dem Alltag abgeschaltet werden.
+Offen: Telefonie, Kamera, Bluetooth, GPS, Kopfhörer und ein Dauertest. Der Kernel 3.4.113 hat die alte Weckerschnittstelle nicht mehr, deshalb läuft Android 4.4 nur mit 3.4.82. USB-Zugriff mit Root-Rechten ist noch an und muss vor dem Alltag abgeschaltet werden.
 
-Vier Fehler, die leicht wiederkommen:
+Fehler, die leicht wiederkommen:
 
 - Android 8 schreibt beim Aufwachen kein `on` nach `/sys/power/state`. Ohne die Ergänzung in `libsuspend` bleibt der Bildschirm nach dem Schlaf dunkel.
 - Eine `.kl`-Datei mit der Markierung `WAKE` wird als Ganzes abgelehnt, der Einschaltknopf wirkt dann als „Ende“-Taste.
 - Das feine Rauschen in Farbverläufen kann die Adreno 205 nicht berechnen, es entstehen bunte Punkte.
 - Merkmale mit `notLowRam` fehlen auf diesem Gerät. Ohne `app_widgets` stürzt der Startbildschirm ab.
+- `lmkd` setzt auf kleinen Geräten (`ro.config.low_ram`) alle Grenzen des Speicherwächters im Kernel auf null. Dann beendet nichts mehr alte Apps, und das Telefon lagert nur noch aus.
+- Ein Entwicklerbau übersetzt ohne `WITH_DEXPREOPT_BOOT_IMG_AND_SYSTEM_SERVER_ONLY := false` keine einzige App vor, auch nicht Statusleiste und Startbildschirm.
+- Der Grafikspeicher braucht festgehaltene Seiten (`patch-pin`). Sonst verschiebt der Kernel sie bei Speichernot, und auf dem Bildschirm stehen Linien.
+- Die Sicherheitsuhr `alive` nimmt höchstens 600 Sekunden an und verwirft größere Werte ohne Meldung.
+- `am start -W` wartet hinter dem Sperrbildschirm endlos. Vorher `wm dismiss-keyguard`.

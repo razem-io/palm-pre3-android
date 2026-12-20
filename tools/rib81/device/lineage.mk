@@ -1,4 +1,4 @@
-# Android 8.1 for the Palm Pre 3: no phone calls, camera, sensors or
+# Android 8.1 for the Palm Pre 3: no phone calls, camera or
 # Bluetooth yet. 512 MB of memory, so the settings of Android Go.
 $(call inherit-product, build/target/product/go_defaults_512.mk)
 $(call inherit-product, build/target/product/languages_full.mk)
