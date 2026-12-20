@@ -13,11 +13,142 @@ index 3fab8181371..8dab55b3ae9 100644
     /* If we're not software, we need a DRM node FD */
     assert(software || dri2_dpy->fd_render_gpu >= 0);
  
+diff --git a/src/egl/drivers/dri2/egl_dri2.h b/src/egl/drivers/dri2/egl_dri2.h
+index 31916f825e7..51dab8f9445 100644
+--- a/src/egl/drivers/dri2/egl_dri2.h
++++ b/src/egl/drivers/dri2/egl_dri2.h
+@@ -372,6 +372,8 @@ struct dri2_egl_surface {
+    int color_buffers_count;
+    struct {
+       struct ANativeWindowBuffer *buffer;
++      /* Importing is slow, so keep the image (and with it the buffer). */
++      struct dri_image *image;
+       int age;
+    } *color_buffers, *back;
+    uint32_t gralloc_usage;
 diff --git a/src/egl/drivers/dri2/platform_android.c b/src/egl/drivers/dri2/platform_android.c
-index 5da2a2523b0..31b3658c6e8 100644
+index 5da2a2523b0..704ee88fb10 100644
 --- a/src/egl/drivers/dri2/platform_android.c
 +++ b/src/egl/drivers/dri2/platform_android.c
-@@ -657,8 +657,23 @@ droid_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
+@@ -135,6 +135,32 @@ close_in_fence_fd(struct dri2_egl_surface *dri2_surf)
+    dri2_surf->in_fence_fd = -1;
+ }
+ 
++static void
++droid_forget_buffer(struct dri2_egl_surface *dri2_surf, int i)
++{
++   struct ANativeWindowBuffer *buffer = dri2_surf->color_buffers[i].buffer;
++
++   if (dri2_surf->color_buffers[i].image) {
++      dri2_destroy_image(dri2_surf->color_buffers[i].image);
++      buffer->common.decRef(&buffer->common);
++   }
++   dri2_surf->color_buffers[i].image = NULL;
++   dri2_surf->color_buffers[i].buffer = NULL;
++   dri2_surf->color_buffers[i].age = 0;
++}
++
++static void
++droid_release_back_image(struct dri2_egl_surface *dri2_surf)
++{
++   struct dri_image *image = dri2_surf->dri_image_back;
++
++   dri2_surf->dri_image_back = NULL;
++   for (int i = 0; i < dri2_surf->color_buffers_count; i++)
++      if (dri2_surf->color_buffers[i].image == image)
++         return;
++   dri2_destroy_image(image);
++}
++
+ static EGLBoolean
+ droid_window_dequeue_buffer(struct dri2_egl_surface *dri2_surf)
+ {
+@@ -150,6 +176,14 @@ droid_window_dequeue_buffer(struct dri2_egl_surface *dri2_surf)
+ 
+    dri2_surf->in_fence_fd = fence_fd;
+ 
++   /* Buffers of another size will not come back. */
++   for (int i = 0; i < dri2_surf->color_buffers_count; i++) {
++      if (dri2_surf->color_buffers[i].image &&
++          (dri2_surf->color_buffers[i].buffer->width != dri2_surf->buffer->width ||
++           dri2_surf->color_buffers[i].buffer->height != dri2_surf->buffer->height))
++         droid_forget_buffer(dri2_surf, i);
++   }
++
+    /* Record all the buffers created by ANativeWindow and update back buffer
+     * for updating buffer's age in swap_buffers.
+     */
+@@ -169,10 +203,8 @@ droid_window_dequeue_buffer(struct dri2_egl_surface *dri2_surf)
+       /* In case of all the buffers were recreated by ANativeWindow, reset
+        * the color_buffers
+        */
+-      for (int i = 0; i < dri2_surf->color_buffers_count; i++) {
+-         dri2_surf->color_buffers[i].buffer = NULL;
+-         dri2_surf->color_buffers[i].age = 0;
+-      }
++      for (int i = 0; i < dri2_surf->color_buffers_count; i++)
++         droid_forget_buffer(dri2_surf, i);
+       dri2_surf->color_buffers[0].buffer = dri2_surf->buffer;
+       dri2_surf->back = &dri2_surf->color_buffers[0];
+    }
+@@ -201,10 +233,8 @@ droid_window_enqueue_buffer(_EGLDisplay *disp,
+    dri2_surf->buffer = NULL;
+    dri2_surf->back = NULL;
+ 
+-   if (dri2_surf->dri_image_back) {
+-      dri2_destroy_image(dri2_surf->dri_image_back);
+-      dri2_surf->dri_image_back = NULL;
+-   }
++   if (dri2_surf->dri_image_back)
++      droid_release_back_image(dri2_surf);
+ 
+    return EGL_TRUE;
+ }
+@@ -402,8 +432,7 @@ droid_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
+    if (dri2_surf->dri_image_back) {
+       _eglLog(_EGL_DEBUG, "%s : %d : destroy dri_image_back", __func__,
+               __LINE__);
+-      dri2_destroy_image(dri2_surf->dri_image_back);
+-      dri2_surf->dri_image_back = NULL;
++      droid_release_back_image(dri2_surf);
+    }
+ 
+    if (dri2_surf->dri_image_front) {
+@@ -417,6 +446,8 @@ droid_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
+ 
+    close_in_fence_fd(dri2_surf);
+    dri2_fini_surface(surf);
++   for (int i = 0; i < dri2_surf->color_buffers_count; i++)
++      droid_forget_buffer(dri2_surf, i);
+    free(dri2_surf->color_buffers);
+    free(dri2_surf);
+ 
+@@ -507,11 +538,19 @@ get_back_bo(struct dri2_egl_surface *dri2_surf)
+          return -1;
+       }
+ 
+-      dri2_surf->dri_image_back =
+-         droid_create_image_from_native_buffer(disp, dri2_surf->buffer, NULL);
+-      if (!dri2_surf->dri_image_back) {
+-         _eglLog(_EGL_WARNING, "failed to create DRI image from FD");
+-         return -1;
++      if (dri2_surf->back && dri2_surf->back->image) {
++         dri2_surf->dri_image_back = dri2_surf->back->image;
++      } else {
++         dri2_surf->dri_image_back =
++            droid_create_image_from_native_buffer(disp, dri2_surf->buffer, NULL);
++         if (!dri2_surf->dri_image_back) {
++            _eglLog(_EGL_WARNING, "failed to create DRI image from FD");
++            return -1;
++         }
++         if (dri2_surf->back) {
++            dri2_surf->buffer->common.incRef(&dri2_surf->buffer->common);
++            dri2_surf->back->image = dri2_surf->dri_image_back;
++         }
+       }
+ 
+       handle_in_fence_fd(dri2_surf, dri2_surf->dri_image_back);
+@@ -657,8 +696,23 @@ droid_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
         * a callback to ANativeWindow_dequeueBuffer, in which case
         * dri2_surf->buffer remains null.
         */
@@ -42,7 +173,20 @@ index 5da2a2523b0..31b3658c6e8 100644
  
        dri_invalidate_drawable(dri2_surf->dri_drawable);
     }
-@@ -1157,6 +1172,15 @@ droid_open_device(_EGLDisplay *disp, bool swrast)
+@@ -933,10 +987,8 @@ droid_display_shared_buffer(struct dri_drawable *driDrawable, int fence_fd,
+       dri2_surf->buffer = NULL;
+       dri2_surf->back = NULL;
+ 
+-      if (dri2_surf->dri_image_back) {
+-         dri2_destroy_image(dri2_surf->dri_image_back);
+-         dri2_surf->dri_image_back = NULL;
+-      }
++      if (dri2_surf->dri_image_back)
++         droid_release_back_image(dri2_surf);
+ 
+       dri_invalidate_drawable(dri2_surf->dri_drawable);
+       return;
+@@ -1157,6 +1209,15 @@ droid_open_device(_EGLDisplay *disp, bool swrast)
        dev_list = _eglDeviceNext(dev_list);
     }
  
@@ -58,7 +202,7 @@ index 5da2a2523b0..31b3658c6e8 100644
     if (dri2_dpy->fd_render_gpu < 0) {
        _eglLog(_EGL_WARNING, "Failed to open %s DRM device",
                vendor_name ? "desired" : "any");
-@@ -1283,6 +1307,14 @@ dri2_initialize_android(_EGLDisplay *disp)
+@@ -1283,6 +1344,14 @@ dri2_initialize_android(_EGLDisplay *disp)
      */
     droid_add_configs_for_visuals(disp);
  
@@ -384,15 +528,16 @@ index 00000000000..0cf85deed0f
 +}
 diff --git a/src/freedreno/drm/kgsl/kgsl_device.c b/src/freedreno/drm/kgsl/kgsl_device.c
 new file mode 100644
-index 00000000000..1a326e0d516
+index 00000000000..e0672a5f092
 --- /dev/null
 +++ b/src/freedreno/drm/kgsl/kgsl_device.c
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,90 @@
 +/*
 + * SPDX-License-Identifier: MIT
 + */
 +
 +#include <errno.h>
++#include <unistd.h>
 +
 +#include "kgsl_priv.h"
 +
@@ -406,6 +551,44 @@ index 00000000000..1a326e0d516
 +   } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
 +
 +   return ret ? -errno : 0;
++}
++
++int
++kgsl_fence_fd(int fd, uint32_t drawctxt_id, uint32_t timestamp)
++{
++   struct kgsl_timestamp_event_fence fence = { .fence_fd = -1 };
++   struct kgsl_timestamp_event req = {
++      .type = KGSL_TIMESTAMP_EVENT_FENCE,
++      .timestamp = timestamp,
++      .context_id = drawctxt_id,
++      .priv = &fence,
++      .len = sizeof(fence),
++   };
++
++   int ret = kgsl_ioctl(fd, IOCTL_KGSL_TIMESTAMP_EVENT, &req);
++   return ret ? ret : fence.fence_fd;
++}
++
++/* Many kernels have the call, but were built without these files. */
++static bool
++has_fence_fd(int fd)
++{
++   struct kgsl_drawctxt_create ctx = {
++      .flags = KGSL_CONTEXT_PREAMBLE | KGSL_CONTEXT_NO_GMEM_ALLOC |
++               KGSL_CONTEXT_PER_CONTEXT_TS | KGSL_CONTEXT_TYPE_GL,
++   };
++
++   if (kgsl_ioctl(fd, IOCTL_KGSL_DRAWCTXT_CREATE, &ctx))
++      return false;
++
++   /* A new context has reached 0 already. */
++   int fence = kgsl_fence_fd(fd, ctx.drawctxt_id, 0);
++   if (fence >= 0)
++      close(fence);
++
++   struct kgsl_drawctxt_destroy req = { .drawctxt_id = ctx.drawctxt_id };
++   kgsl_ioctl(fd, IOCTL_KGSL_DRAWCTXT_DESTROY, &req);
++   return fence >= 0;
 +}
 +
 +static void
@@ -432,8 +615,9 @@ index 00000000000..1a326e0d516
 +
 +   struct fd_device *dev = &kgsl_dev->base;
 +   dev->funcs = &funcs;
-+   /* Any number of command buffers, but neither fence files nor priorities. */
-+   dev->version = FD_VERSION_UNLIMITED_CMDS;
++   /* Any number of command buffers, but no priorities. */
++   dev->version =
++      has_fence_fd(fd) ? FD_VERSION_FENCE_FD : FD_VERSION_UNLIMITED_CMDS;
 +   dev->bo_size = sizeof(struct kgsl_bo);
 +
 +   return dev;
@@ -602,10 +786,10 @@ index 00000000000..cf2d4bb4acb
 +}
 diff --git a/src/freedreno/drm/kgsl/kgsl_priv.h b/src/freedreno/drm/kgsl/kgsl_priv.h
 new file mode 100644
-index 00000000000..739155fc6b3
+index 00000000000..07eb35e4376
 --- /dev/null
 +++ b/src/freedreno/drm/kgsl/kgsl_priv.h
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,202 @@
 +/*
 + * Backend for the KGSL 3.14 kernel interface of 32-bit Adreno 2xx devices.
 + * SPDX-License-Identifier: MIT
@@ -723,6 +907,20 @@ index 00000000000..739155fc6b3
 +   uint32_t pad[4];
 +};
 +
++#define KGSL_TIMESTAMP_EVENT_FENCE 2
++
++struct kgsl_timestamp_event {
++   int type;
++   uint32_t timestamp;
++   uint32_t context_id;
++   void *priv;
++   size_t len;
++};
++
++struct kgsl_timestamp_event_fence {
++   int fence_fd;
++};
++
 +#define KGSL_IOC_TYPE 0x09
 +#define IOCTL_KGSL_DEVICE_GETPROPERTY \
 +   _IOWR(KGSL_IOC_TYPE, 0x2, struct kgsl_device_getproperty)
@@ -740,6 +938,8 @@ index 00000000000..739155fc6b3
 +   _IOWR(KGSL_IOC_TYPE, 0x36, struct kgsl_gpumem_get_info)
 +#define IOCTL_KGSL_CMDSTREAM_FREEMEMONTIMESTAMP_CTXTID \
 +   _IOW(KGSL_IOC_TYPE, 0x17, struct kgsl_cmdstream_freememontimestamp_ctxtid)
++#define IOCTL_KGSL_TIMESTAMP_EVENT \
++   _IOWR(KGSL_IOC_TYPE, 0x33, struct kgsl_timestamp_event)
 +#define IOCTL_KGSL_GPUMEM_ALLOC_ID \
 +   _IOWR(KGSL_IOC_TYPE, 0x34, struct kgsl_gpumem_alloc_id)
 +#define IOCTL_KGSL_GPUMEM_FREE_ID \
@@ -776,6 +976,9 @@ index 00000000000..739155fc6b3
 +
 +int kgsl_ioctl(int fd, unsigned long request, void *arg);
 +
++/* A file that signals when the context has reached the timestamp, or -errno. */
++int kgsl_fence_fd(int fd, uint32_t drawctxt_id, uint32_t timestamp);
++
 +struct fd_device *kgsl_device_new(int fd);
 +struct fd_pipe *kgsl_pipe_new(struct fd_device *dev, enum fd_pipe_id id,
 +                              uint32_t prio);
@@ -791,10 +994,10 @@ index 00000000000..739155fc6b3
 +#endif /* KGSL_PRIV_H_ */
 diff --git a/src/freedreno/drm/kgsl/kgsl_ringbuffer.c b/src/freedreno/drm/kgsl/kgsl_ringbuffer.c
 new file mode 100644
-index 00000000000..a66c824b7a2
+index 00000000000..bf577d50ba4
 --- /dev/null
 +++ b/src/freedreno/drm/kgsl/kgsl_ringbuffer.c
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,131 @@
 +/*
 + * SPDX-License-Identifier: MIT
 + */
@@ -805,6 +1008,26 @@ index 00000000000..a66c824b7a2
 +#include "util/libsync.h"
 +
 +#include "kgsl_priv.h"
++
++/* There is a single ring, so everything that was submitted before also runs
++ * before. Only fences of others, like the display, need a wait.
++ */
++static bool
++fence_is_ordered(int fd)
++{
++   struct sync_fence_info infos[8] = {0};
++   struct sync_file_info info = {
++      .num_fences = ARRAY_SIZE(infos),
++      .sync_fence_info = (uintptr_t)infos,
++   };
++
++   if (kgsl_ioctl(fd, SYNC_IOC_FILE_INFO, &info))
++      return false;
++   for (unsigned i = 0; i < info.num_fences; i++)
++      if (infos[i].status != 1 && strcmp(infos[i].driver_name, "kgsl"))
++         return false;
++   return true;
++}
 +
 +static int
 +flush_submit_list(struct list_head *submit_list)
@@ -858,7 +1081,8 @@ index 00000000000..a66c824b7a2
 +   }
 +
 +   if (fd_submit->in_fence_fd != -1) {
-+      sync_wait(fd_submit->in_fence_fd, -1);
++      if (!fence_is_ordered(fd_submit->in_fence_fd))
++         sync_wait(fd_submit->in_fence_fd, -1);
 +      close(fd_submit->in_fence_fd);
 +   }
 +
@@ -882,6 +1106,14 @@ index 00000000000..a66c824b7a2
 +   }
 +
 +   fd_submit->out_fence->kfence = req.timestamp;
++   if (fd_submit->out_fence->use_fence_fd) {
++      int fd = kgsl_fence_fd(pipe->dev->fd, kgsl_pipe->drawctxt_id,
++                             req.timestamp);
++      if (fd < 0)
++         ERROR_MSG("creating a fence failed: %s", strerror(-fd));
++      fd_submit->out_fence->fence_fd = fd < 0 ? -1 : fd;
++   }
++
 +   for (unsigned i = 0; i < fd_submit->nr_bos; i++) {
 +      struct kgsl_bo *kgsl_bo = to_kgsl_bo(fd_submit->bos[i]);
 +
