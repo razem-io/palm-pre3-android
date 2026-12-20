@@ -571,6 +571,18 @@ Ein volles Paket ist rund 310 MB groß. Das Telefon packt es einmal in die 670 M
 
 \* einzelne Messung unter Speichernot.
 
+Dauertest am 20.12.2026 auf dem installierten System, 60 Minuten mit 44 Runden (Einstellungen mit Scrollen, Uhr, Rechner, Browser mit einem neuen Link je Runde, App-Wechsel, alle vier Runden eine Minute Pause):
+
+| | Vor der Browser-Korrektur | Danach |
+|---|---|---|
+| Browserstart aus dem Hintergrund | 0,9 bis 9,0 s | 0,3 bis 0,8 s |
+| Offene Browserseiten am Ende | 35 | 4 |
+| Nachgeladene Speicherseiten in der Stunde | rund 520.000 | rund 14.000 |
+| Höchste Akkutemperatur | 36 °C | 35 °C |
+| Abstürze | 0 (im Lauf davor 2) | 0 |
+
+Danach schlief das Telefon 600 von 600 Sekunden am Stück, WLAN war nach dem Aufwachen wieder verbunden. Der freie Auslagerungsspeicher sank in der Stunde von 165 auf 108 MB. Ob er sich über viele Stunden fängt, ist nicht geprüft. Die Werte vor der Korrektur starteten den Browser etwas anders als das Symbol.
+
 | Funktion | Ergebnis am 20.12.2026 |
 |---|---|
 | Bild | in Bildschirmfotos ohne Störungen, auch mit Browser und Tastatur; am Gerät noch nicht bestätigt |
@@ -578,7 +590,7 @@ Ein volles Paket ist rund 310 MB groß. Das Telefon packt es einmal in die 670 M
 | Tastatur | alle sieben Spalten liefern Tasten |
 | WLAN | verbindet mit dem gespeicherten Netz, Empfangsstärke wird angezeigt |
 | Sensoren | Beschleunigung, Kompass, Helligkeit und Annäherung liefern Werte; Drehen von Hand und Kompass-Abgleich ungeprüft. Einen Gyrosensor gibt es nicht |
-| Mikrofon | nimmt mit `rib-mic` auf, in einer App ungeprüft |
+| Mikrofon | nimmt mit `rib-mic` und in der Aufnahme-App auf (WAV, 44,1 kHz, ohne Aussetzer) |
 | Ton | Wiedergabe läuft bis zum Treiber, hörbar noch ungeprüft |
 | Laden | wird erkannt |
 | Frontkamera | Sucher mit 30 Bildern pro Sekunde, Foto als JPEG, beides mit den Farbbalken des Sensors geprüft. Richtung bei echtem Licht ungeprüft (`persist.rib.camera.angle`, angenommen 270). Kein Video |
@@ -600,6 +612,8 @@ Fehler, die leicht wiederkommen:
 - Das Modem schickt GPS-Ereignisse als Aufrufe auf derselben Verbindung zurück, über die der Auftrag kam (`/dev/oncrpc/3000008c:00050000`). Ein eigens angemeldeter Rückrufdienst bleibt stumm, und der Kernel entfernt ihn nach dem Programmende nicht.
 - Das neue Fotomodul der Kamera-App verlangt eine Rückkamera und zeigt sonst nur einen Fehler. `prepare` schaltet auf das alte um.
 - Für die WLAN-Firmware braucht der Kernel keinen zusammenhängenden Speicherblock mehr (`vmalloc`). Vorher fehlte WLAN nach einem Start mit zerstückeltem Speicher.
+- Android merkt sich die gelesenen Manifeste in `/data/system/package_cache` und vergleicht nur Zeitstempel. Im Systemabbild tragen alle Dateien das Jahr 1970, deshalb gilt der Cache immer als aktuell und Manifest-Änderungen bleiben wirkungslos. `android81.h` leert ihn bei jeder Übertragung.
+- `android:maxRecents` kürzt nur die Liste der letzten Apps. Die herausgefallenen Seiten des Browsers leben weiter, deshalb schließt Jelly selbst die am längsten unbenutzte, sobald mehr als vier offen sind.
 - `CONFIG_FB_EARLYSUSPEND` gehört aus. Es wartet beim Ausschalten des Bildschirms eine Sekunde auf ein Bild, das Android 8 nicht mehr liefert.
 
 `rib-gps SEKUNDEN` sucht ohne Android nach Satelliten und zeigt nie den Ort. Es startet und beendet nur eine Suche, Einstellungen im Modem bleiben unverändert.
