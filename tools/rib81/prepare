@@ -81,9 +81,10 @@ grep -q "rib: four pages" $m || sed -i \
     -e "/^    protected void onResume() {\$/,/^    }/s|^        super.onResume();\$|&\n        sPages.remove(this);\n        sPages.add(this);\n        while (sPages.size() > 4) sPages.remove(0).finishAndRemoveTask();|" \
     -e "/^    protected void onDestroy() {\$/,/^    }/s|^        super.onDestroy();\$|        sPages.remove(this);\n&|" $m
 [ $(grep -c "sPages" $m) = 5 ]
-# Screen and touch of this kernel switch on when somebody writes "on" into
+# Screen and touch of Linux 3.4 switch on when somebody writes "on" into
 # /sys/power/state, as Android did up to version 7. Its own locks decide when
-# the processor sleeps, so no thread has to ask for it.
+# the processor sleeps, so no thread has to ask for it. Linux 4.9 refuses the
+# word, there Android 8.1 does it its own way.
 p=/a/system/core/libsuspend
 cat > /tmp/early.c <<C
 // rib: the way to sleep of older kernels
@@ -101,11 +102,14 @@ static struct autosuspend_ops ops = {.enable = enable, .disable = disable};
 struct autosuspend_ops *autosuspend_earlysuspend_init(void)
 {
     state_fd = open("/sys/power/state", O_RDWR | O_CLOEXEC);
-    return state_fd < 0 || disable() ? NULL : &ops;
+    if (state_fd < 0) return NULL;
+    if (!disable()) return &ops;
+    close(state_fd);
+    return NULL;
 }
 C
 cmp -s /tmp/early.c $p/autosuspend_earlysuspend.c || cp /tmp/early.c $p/autosuspend_earlysuspend.c
 grep -q earlysuspend $p/Android.bp || sed -i "s/^\( *\)\"autosuspend.c\",/&\n\1\"autosuspend_earlysuspend.c\",/" $p/Android.bp
 grep -q earlysuspend $p/autosuspend_ops.h || sed -i "s/^struct autosuspend_ops \*autosuspend_wakeup_count_init.*/struct autosuspend_ops *autosuspend_earlysuspend_init(void);\n&/" $p/autosuspend_ops.h
-grep -q earlysuspend $p/autosuspend.c || sed -i "s/= autosuspend_wakeup_count_init()/= autosuspend_earlysuspend_init()/" $p/autosuspend.c
+grep -q "earlysuspend_init() ?:" $p/autosuspend.c || sed -i "s/= autosuspend_[a-z_]*_init();/= autosuspend_earlysuspend_init() ?: autosuspend_wakeup_count_init();/" $p/autosuspend.c
 test "$(cat $p/Android.bp $p/autosuspend_ops.h $p/autosuspend.c | grep -c earlysuspend)" = 3'
