@@ -663,6 +663,8 @@ Damit Android 8.1 von selbst schläft, waren vier Änderungen nötig. Ob etwas d
 - Beim Trennen des WLANs fragte der Kernel Android nach Länderregeln und weckte es damit jedes Mal wieder. Die Anfrage (`CFG80211_CRDA_SUPPORT`) ist aus.
 - Wecker stellt der Kernel über die Uhr des Modems (`patch-modem`). Ein Kurzzeitwecker der Uhr-App über 50 Sekunden klingelte pünktlich, nachdem das Telefon bis dahin dreimal geschlafen hatte.
 
+Dauerversuch am 20.12.2026: gut 16 Minuten ohne Laden, 57 Schlafphasen, kein Kernelfehler, danach WLAN und Mikrofon in Ordnung. Der Akku fiel von 99 auf 97 %. Meist dauerte ein Schlaf höchstens 15 Sekunden, weil Android bei getrenntem WLAN etwa alle 30 Sekunden zur Netzsuche weckte. `tools/rib81/prepare` nimmt dieser Suche das Wecken; die Wirkung ist noch nicht gemessen.
+
 Vorsicht beim Testen: Mit vollem Akku schläft das Telefon auch am USB-Kabel, dann stocken die Befehle. `echo rib-host > /sys/power/wake_lock` hält es wach.
 
 Der interne Speicher behält im Schlaf seinen Strom. Linux meldete ihn danach trotzdem wie einen neuen an, das dauerte eine halbe Sekunde. `patch-mmc` weckt ihn stattdessen in etwa 50 Millisekunden. Antwortet er nicht, folgt die volle Anmeldung; dieser Rückfallweg ist nicht geprüft.

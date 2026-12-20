@@ -112,4 +112,9 @@ cmp -s /tmp/early.c $p/autosuspend_earlysuspend.c || cp /tmp/early.c $p/autosusp
 grep -q earlysuspend $p/Android.bp || sed -i "s/^\( *\)\"autosuspend.c\",/&\n\1\"autosuspend_earlysuspend.c\",/" $p/Android.bp
 grep -q earlysuspend $p/autosuspend_ops.h || sed -i "s/^struct autosuspend_ops \*autosuspend_wakeup_count_init.*/struct autosuspend_ops *autosuspend_earlysuspend_init(void);\n&/" $p/autosuspend_ops.h
 grep -q "earlysuspend_init() ?:" $p/autosuspend.c || sed -i "s/= autosuspend_[a-z_]*_init();/= autosuspend_earlysuspend_init() ?: autosuspend_wakeup_count_init();/" $p/autosuspend.c
-test "$(cat $p/Android.bp $p/autosuspend_ops.h $p/autosuspend.c | grep -c earlysuspend)" = 3'
+test "$(cat $p/Android.bp $p/autosuspend_ops.h $p/autosuspend.c | grep -c earlysuspend)" = 3
+# The Wi-Fi chip cannot search by itself while the phone sleeps. Android woke the
+# phone for that every half minute; now it searches as soon as the phone is awake.
+w=/a/frameworks/opt/net/wifi/service/java/com/android/server/wifi/scanner/WificondScannerImpl.java
+sed -i "/mBackgroundScanPeriodPending = false;/{n;s/ELAPSED_REALTIME_WAKEUP,/ELAPSED_REALTIME,  \/\/ rib: no wakeup/}" $w
+grep -q "rib: no wakeup" $w'
