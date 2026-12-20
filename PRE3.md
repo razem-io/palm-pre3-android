@@ -544,7 +544,7 @@ Fehlende Treiber liegen im Palm-Kernel 2.6.32 als Quelltext vor.
 
 ### Android 8.1
 
-Seit der Nacht zum 20.12.2026 ist LineageOS 15.1 mit Linux 3.4.113 fest installiert und startet ohne Rechner. Es liegt im Datenbereich im Ordner `android81`, der Kernel als `uImage-rib81` in `/boot`. Dafür musste dort der Kernel von 4.4 weichen. Die Daten von 4.4 sind seit dem 20.12.2026 gelöscht. Sein Systembereich bleibt unverändert stehen, weil dort auch der Zähler der Startversuche liegt, den 8.1 braucht. Nach drei unvollständigen Starts schaltet das Telefon von selbst auf Android 4.1.2 zurück.
+Seit der Nacht zum 20.12.2026 ist LineageOS 15.1 fest installiert und startet ohne Rechner, erst mit Linux 3.4.113, seit dem Abend des 20.12.2026 mit 4.9.337. Es liegt im Datenbereich im Ordner `android81`, der Kernel als `uImage-rib81` in `/boot`. Dafür musste dort der Kernel von 4.4 weichen. Die Daten von 4.4 sind seit dem 20.12.2026 gelöscht. Sein Systembereich bleibt unverändert stehen, weil dort auch der Zähler der Startversuche liegt, den 8.1 braucht. Nach drei unvollständigen Starts schaltet das Telefon von selbst auf Android 4.1.2 zurück.
 
 1. `tools/rib81/sync` lädt die Quellen in das Docker-Volume `rib-a81`.
 2. `tools/rib81/build systemimage` überträgt Gerätebeschreibung und Änderungen (`prepare`) und baut.
@@ -621,7 +621,7 @@ Fehler, die leicht wiederkommen:
 
 ### Linux 4.9
 
-Vorstufe zu neueren Android-Versionen. Installiert bleibt 3.4.113, bis mit 4.9 nichts mehr fehlt. `tools/rib-kernel49` baut `out/pre3/k49/Pre3-49.uImage` aus Googles Android-Kernel 4.9.337, der Chip-Unterstützung aus Linux 3.16 (der letzten Version, die sie noch hatte) und `tools/rib49`.
+Vorstufe zu neueren Android-Versionen, seit dem 20.12.2026 fest installiert. `tools/rib-kernel49` baut `out/pre3/k49/Pre3-49.uImage` aus Googles Android-Kernel 4.9.337, der Chip-Unterstützung aus Linux 3.16 (der letzten Version, die sie noch hatte) und `tools/rib49`.
 
 `tools/rib49/emulate.py` startet das Image in QEMU mit Speicher an denselben Adressen wie im Pre 3 und einem Ersatz für das Modem. Das zeigt frühe Abstürze ohne Telefon, reicht aber nur bis zum ersten Warten, weil es keine Interrupts gibt. Immer zuerst laufen lassen.
 
@@ -663,7 +663,7 @@ Damit Android 8.1 von selbst schläft, waren vier Änderungen nötig. Ob etwas d
 - Beim Trennen des WLANs fragte der Kernel Android nach Länderregeln und weckte es damit jedes Mal wieder. Die Anfrage (`CFG80211_CRDA_SUPPORT`) ist aus.
 - Wecker stellt der Kernel über die Uhr des Modems (`patch-modem`). Ein Kurzzeitwecker der Uhr-App über 50 Sekunden klingelte pünktlich, nachdem das Telefon bis dahin dreimal geschlafen hatte.
 
-Dauerversuch am 20.12.2026: gut 16 Minuten ohne Laden, 57 Schlafphasen, kein Kernelfehler, danach WLAN und Mikrofon in Ordnung. Der Akku fiel von 99 auf 97 %. Meist dauerte ein Schlaf höchstens 15 Sekunden, weil Android bei getrenntem WLAN etwa alle 30 Sekunden zur Netzsuche weckte. `tools/rib81/prepare` nimmt dieser Suche das Wecken; die Wirkung ist noch nicht gemessen.
+Dauerversuch am 20.12.2026: gut 16 Minuten ohne Laden, 57 Schlafphasen, kein Kernelfehler, danach WLAN und Mikrofon in Ordnung. Der Akku fiel von 99 auf 97 %. Meist dauerte ein Schlaf höchstens 15 Sekunden, weil Android bei getrenntem WLAN etwa alle 30 Sekunden zur Netzsuche weckte. `tools/rib81/prepare` nimmt dieser Suche das Wecken. Danach waren es in 18 Minuten nur noch 21 Schlafphasen, meist 60 Sekunden lang. Nach dem Aufwachen verbindet sich das WLAN von selbst neu.
 
 Vorsicht beim Testen: Mit vollem Akku schläft das Telefon auch am USB-Kabel, dann stocken die Befehle. `echo rib-host > /sys/power/wake_lock` hält es wach.
 
@@ -684,7 +684,7 @@ Einmal meldete sich der Chip beim Start nicht innerhalb der erlaubten 100 Millis
 
 Die Grafik benutzt den Treiber KGSL der 3.4-Fassung (`patch-gpu`, `tools/rib49/gpu`), weil die Adreno-Dateien von Android ihn erwarten. Vor dem ersten Befehl muss der Kernel das Modem bitten, die Busbrücke des Grafikchips auf „asynchron“ zu stellen (`set_grp3d_async`). Ohne das liest der Chip seine Befehle, aber sein erster Schreibzugriff endet nie. Die Takte und den Strom des Grafikchips verwaltet ebenfalls das Modem.
 
-`tools/rib-kernel49` baut zwei Abbilder: `Pre3-49.uImage` für Tests und `Pre3-49-internal.uImage`. Das zweite startet das installierte Android 8.1 einmal mit 4.9, fest installiert bleibt 3.4.113:
+`tools/rib-kernel49` baut zwei Abbilder: `Pre3-49.uImage` für Tests und `Pre3-49-internal.uImage`. Das zweite ist das installierte. Vom Rechner aus startet es Android 8.1 einmal, ohne etwas zu installieren:
 
 `RIB_K34=out/pre3/k49 tools/rib-try34 SHA256 --internal SCHRITTE`
 
@@ -718,9 +718,13 @@ Beide Kameras benutzen den Treiber aus 3.4 (`tools/rib34/rib_camera.c`). `patch-
 
 Damit sind alle Treiber der 3.4-Fassung nach 4.9 übertragen.
 
+Am installierten System kam beim Testbild der Frontkamera kurz nach dem Start einmal ein anderer Prüfwert heraus, in drei Aufnahmen derselbe. Nach dem Schlafversuch war er wieder gleich wie unter 3.4. Die Ursache ist nicht geklärt.
+
 Vergleich beider Kernel unter Android 8.1 am 20.12.2026: Sensoren, GPS-Suche (drinnen, ohne Satelliten), Mobilfunk-Schnittstellen, Laden, Uhr und Kameras verhalten sich gleich, auch nach mehreren Schlafphasen. Blättern nach sieben Schlafphasen: 715 Bilder, 19 ms in der Mitte. Die Lastanzeige liegt im Leerlauf bei 3 oder mehr, weil Threads der Modemverbindung ununterbrochen warten; unter 3.4 ist das ebenso. Nicht übertragen sind Teile, die Android 8.1 hier nicht benutzt: DSP-Decoder für einzelne Musikformate, UKW-Radio, `msm_mvs` und `rtc1`. Es fehlen noch der Blick auf das Display, ein echter Finger und die Einschalttaste.
 
 Fest installieren: in `--attach` den Schritt `boot81` mit `RIB_K34=out/pre3/k49` ausführen. Vorher muss das Android-Paket mit der neuen `libsuspend` auf dem Telefon sein, sonst schläft es unter 4.9 nie. Zurück zu 3.4 geht es mit demselben Schritt ohne `RIB_K34`.
+
+Bei der Installation gingen beim ersten Übertragen des Android-Pakets Bytes verloren (`RIB34_ANDROID error=13`). Weil das alte System da schon gelöscht war, startete das Telefon 4.1.2. Von dort führt `tools/pre3-cycle system HASH --attach --stay` mit der Eingabe `recover` in den Bootloader, der zweite Versuch gelang. Die Benutzerdaten blieben erhalten. Künftig bleibt das alte System, bis das neue Paket geprüft ist; auf dem Telefon ist das noch nicht erprobt.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.
