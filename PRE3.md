@@ -644,7 +644,11 @@ Der Touch-Chip sendet an Palms Touch-Programm wie unter 3.4: 11.572 Bytes ohne F
 - Ohne laufendes Touch-Programm bleibt der Chip still, auch unter 3.4 und auch nach einem Reset. Null Bytes sind dann kein Fehler.
 - Nicht alle Pin-Register über `/dev/mem` auslesen: Ein solcher Abzug hat das Telefon unter 3.4 und 4.9 sofort neu gestartet. `/sys/kernel/debug/gpio` zeigt dasselbe gefahrlos.
 
-Es fehlen: Modem-Verbindung und Schlaf, WLAN, Ton, Laden, Kameras, Grafik und die Einstellungen für Android.
+Die Verbindung zum Modem (`patch-modem`, `tools/rib49/modem`) ist die der 3.4-Fassung: gemeinsamer Speicher, Kanäle, Funktionsaufrufe. Das Modem meldet seine Dienste an, und seine Uhr lässt sich lesen. Nach jedem Start steht sie wie unter 3.4 auf dem 6. Januar 2010, bis Android sie stellt. Die Dateien müssen in derselben Reihenfolge starten wie in 3.4, sonst stürzt der Kernel beim ersten Modem-Interrupt ab.
+
+Akkustand und Laden kommen aus `tools/rib34/rib_power.c`, gemeinsam mit 3.4. Werte und Laderegister sind gleich. Beim Test zog das Telefon noch mehr Strom, als das Kabel liefert; das tut es unter 3.4 in den ersten 20 Sekunden auch. Ein Anstieg des Akkustands unter 4.9 ist noch nicht gemessen.
+
+Es fehlen: Schlaf, WLAN, Ton, Kameras, Grafik und die Einstellungen für Android.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.

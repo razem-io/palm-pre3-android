@@ -1,0 +1,50 @@
+#!/bin/bash
+# Inside the 4.9 tree: the link to the modem. 4.9 itself only had a short
+# driver from 2009, /out/from34/modem holds that of the 3.4 port.
+set -euo pipefail
+d=arch/arm/mach-msm/modem
+tmp=$(mktemp -d)
+cp -r /out/from34/modem/. "$tmp/"
+cp -r /rib49/modem/. "$tmp/"
+cp /rib34/rib_power.c /rib34/rib_charge.h "$tmp/"
+cd "$tmp"
+sed -i 's/MSM_APCS_GCC_BASE/MSM_GCC_BASE/' smd.c
+# Since 3.9 the received characters belong to a port, not to the open file.
+perl -0pi -e '
+$a = s/(tty_(?:insert_flip_char|prepare_flip_string|flip_buffer_push)\()(tty|info->tty)\b/$1$2->port/g;
+$b = s/tty_register_device\(smd_tty_driver, idx, 0\);/tty_port_init(&smd_ports[idx]);\n\t\ttty_port_register_device(&smd_ports[idx], smd_tty_driver, idx, NULL);/;
+$c = s/\nstatic struct smd_tty_info smd_tty\[MAX_SMD_TTYS\];/$&\nstatic struct tty_port smd_ports[MAX_SMD_TTYS];/;
+die "smd tty $a $b $c" unless "$a$b$c" eq "611";
+' smd_tty.c
+# Since 4.1 a supply is described apart from its state.
+perl -0pi -e '
+$a = s/p->type\b/p->desc->type/g;
+$b = s/static struct power_supply supplies\[\] = \{/static struct power_supply *supplies[3];\nstatic const struct power_supply_desc supply_desc[] = {/;
+$c = s/if \(power_supply_register\(&a6->dev, &supplies\[i\]\)\)/if (IS_ERR(supplies[i] = power_supply_register(&a6->dev,\n\t\t\t\t\t\t&supply_desc[i], NULL)))/;
+$d = s/supplies\[i\]\.name/supply_desc[i].name/;
+$e = s/power_supply_changed\(&supplies\[i\]\);/if (!IS_ERR(supplies[i]))\n\t\t\t\t\tpower_supply_changed(supplies[i]);/;
+$f = s/__initconst\b/__initdata/;
+die "power $a $b $c $d $e $f" unless "$a$b$c$d$e$f" eq "111111";
+' rib_power.c
+cd - >/dev/null
+mkdir -p $d
+(cd "$tmp"; find . -type f) | while read -r f; do
+    mkdir -p "$d/$(dirname "$f")"
+    cmp -s "$tmp/$f" "$d/$f" || cp "$tmp/$f" "$d/$f"
+done
+grep -q RIB_MODEM arch/arm/mach-msm/Kconfig || perl -0pi -e 's/
+config MSM_GPIOMUX
+/
+config RIB_MODEM
+	bool "Link to the modem of the Palm Pre 3"
+	depends on MACH_RIB
+$&/ == 1 or die "modem Kconfig"' arch/arm/mach-msm/Kconfig
+grep -q RIB_MODEM arch/arm/mach-msm/Makefile || echo 'obj-$(CONFIG_RIB_MODEM) += modem/' >> arch/arm/mach-msm/Makefile
+grep -q '"msm_i2c.0"' arch/arm/mach-msm/devices-msm7x30.c || sed -i '/CLK_PCOM("core_clk",[[:space:]]*QUP_I2C_CLK/a\	CLK_PCOM("core_clk",	I2C_CLK,	"msm_i2c.0", OFF),' arch/arm/mach-msm/devices-msm7x30.c
+test "$(grep -cE '[[:space:]]I2C_CLK,' arch/arm/mach-msm/devices-msm7x30.c)" = 1
+# The type for the charging dock, see rib_power.c.
+if ! grep -q POWER_SUPPLY_TYPE_WIRELESS include/linux/power_supply.h; then
+    sed -i 's/^\tPOWER_SUPPLY_TYPE_USB_PD_DRP,.*/&\n\tPOWER_SUPPLY_TYPE_WIRELESS,/' include/linux/power_supply.h
+    sed -i 's/"USB_PD_DRP"/"USB_PD_DRP", "Wireless"/' drivers/power/supply/power_supply_sysfs.c
+fi
+grep -q POWER_SUPPLY_TYPE_WIRELESS include/linux/power_supply.h && grep -q '"Wireless"' drivers/power/supply/power_supply_sysfs.c
