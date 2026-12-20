@@ -1,0 +1,24 @@
+#!/bin/bash
+# Inside the 4.9 tree: what Android 8.1 of this phone expects.
+set -euo pipefail
+# Its programs still use the 32-bit messages of Android 4.4.
+h=include/uapi/linux/android/binder.h
+grep -q 'rib:' $h || sed -i '0,/^#ifdef BINDER_IPC_32BIT$/s//\/* rib: *\/\n#define BINDER_IPC_32BIT 1\n&/' $h
+test "$(grep -c '^#define BINDER_IPC_32BIT 1' $h)" = 1
+# Counting data per app, from the branch for Android 9. It also matches owners.
+for f in /out/from49p/xt_qtaguid*; do
+    to=net/netfilter/${f##*/}
+    [ "${f##*/}" = xt_qtaguid.h ] && to=include/linux/netfilter/xt_qtaguid.h
+    cmp -s "$f" "$to" || cp "$f" "$to"
+done
+grep -q QTAGUID net/netfilter/Makefile || echo 'obj-$(CONFIG_NETFILTER_XT_MATCH_QTAGUID) += xt_qtaguid_print.o xt_qtaguid.o' >> net/netfilter/Makefile
+grep -q QTAGUID net/netfilter/Kconfig || perl -0pi -e 's/\nconfig NETFILTER_XT_MATCH_QUOTA\n/
+config NETFILTER_XT_MATCH_QTAGUID
+	bool "Count data per app and match its owner"
+	depends on NETFILTER_XT_MATCH_SOCKET
+	depends on NETFILTER_XT_MATCH_OWNER=n
+$&/ == 1 or die "qtaguid Kconfig"' net/netfilter/Kconfig
+grep -q qtaguid net/ipv4/af_inet.c || perl -0pi -e '
+$a = s/#include <linux\/slab.h>\n/$&#include <linux\/netfilter\/xt_qtaguid.h>\n/;
+$b = s/(int inet_release\(struct socket \*sock\)\n.*?\t\tlong timeout;\n\n)/$1#ifdef CONFIG_NETFILTER_XT_MATCH_QTAGUID\n\t\tqtaguid_untag(sock, true);\n#endif\n/s;
+die "qtaguid inet $a$b" unless "$a$b" eq "11";' net/ipv4/af_inet.c

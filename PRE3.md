@@ -635,7 +635,7 @@ CPU-Takt und Spannung regelt `rib_cpu.c` mit Palms Stufen von 122,88 bis 1401,6 
 
 Die Pins (`gpio-msm-v1` aus 3.16) melden Schieber und Klingelschalter. Am zweiten I2C-Bus (Treiber aus 3.4, `patch-io`) antworten alle sieben Chips.
 
-Der Bildschirm läuft mit den Treibern der 3.4-Fassung (`patch-video` und `tools/rib49/video`), damit Android 8.1 und seine Grafikdateien später unverändert weiterlaufen. Das Panel antwortet mit seiner Kennung, ein Testprogramm zeigt 60 Bilder pro Sekunde (16,5 ms pro Bild, gemessen wie unter 3.4). Ob das Bild richtig aussieht, hat noch niemand geprüft, ebenso Aus- und Wiedereinschalten. Einblendungen aus Androids Grafikspeicher kommen erst mit dem Grafiktreiber. Das Modem braucht für den Takt der Bildschirmleitung auch eine Höchstrate, sonst bleibt es bei einem Viertel der Geschwindigkeit; `clk_set_max_rate` von 4.9 sagt sie ihm nicht.
+Der Bildschirm läuft mit den Treibern der 3.4-Fassung (`patch-video` und `tools/rib49/video`), damit Android 8.1 und seine Grafikdateien später unverändert weiterlaufen. Das Panel antwortet mit seiner Kennung, ein Testprogramm zeigt 60 Bilder pro Sekunde (16,5 ms pro Bild, gemessen wie unter 3.4). Aus- und Wiedereinschalten klappt aus Android heraus. Auf das Display geschaut hat unter 4.9 noch niemand, geprüft ist nur ein Bildschirmfoto. Das Modem braucht für den Takt der Bildschirmleitung auch eine Höchstrate, sonst bleibt es bei einem Viertel der Geschwindigkeit; `clk_set_max_rate` von 4.9 sagt sie ihm nicht.
 
 Stromchip, Tastatur und Touch kommen aus `patch-input` und `tools/rib49/input`. Der Stromchip PM8058 hat einen eigenen kleinen Treiber, weil der von 4.9 einen Device Tree verlangt; den Bus teilt er sich über die Sperre im gemeinsamen Speicher mit dem Modem. Seine 40 Pin-Einstellungen sind gleich wie unter 3.4. Alle 35 Tasten der Tastatur, Lautstärke, Ein/Aus und Schieber melden beim nachgestellten Drücken den richtigen Code.
 
@@ -667,9 +667,28 @@ Das WLAN benutzt den Treiber `ath6kl` aus 4.9, `tools/rib49/modem/rib_wifi.c` sc
 - Er schaltet 802.11n ab, wenn die Firmware eine bestimmte Fähigkeit nicht meldet. 3.4 nutzte 802.11n ohne diese Prüfung, deshalb bleibt es an.
 - Solange das WLAN an ist, laufen die Takte des Kartencontrollers durch. 3.4 schaltet sie in Pausen ab. Der Mehrverbrauch ist nicht gemessen.
 
-Geprüft am 20.12.2026: zweimal ein- und ausgeschaltet, fünf Schlafphasen, danach jeweils eine Suche mit 8 bis 13 Netzen, das stärkste mit etwa −59 dBm. Eine Verbindung und der Durchsatz sind unter 4.9 noch nicht geprüft.
+Geprüft am 20.12.2026: zweimal ein- und ausgeschaltet, fünf Schlafphasen, danach jeweils eine Suche mit 8 bis 13 Netzen, das stärkste mit etwa −59 dBm. Android 8.1 verbindet sich unter 4.9 von selbst mit dem gespeicherten Netz. Der Durchsatz ist noch nicht geprüft.
 
-Es fehlen: Ton, Kameras, Grafik und die Einstellungen für Android.
+Einmal meldete sich der Chip beim Start nicht innerhalb der erlaubten 100 Millisekunden, und das WLAN fehlte. Jetzt darf es eine Sekunde dauern. Das lief seitdem einmal, der Fehler selbst ließ sich nicht gezielt nachstellen.
+
+Die Grafik benutzt den Treiber KGSL der 3.4-Fassung (`patch-gpu`, `tools/rib49/gpu`), weil die Adreno-Dateien von Android ihn erwarten. Vor dem ersten Befehl muss der Kernel das Modem bitten, die Busbrücke des Grafikchips auf „asynchron“ zu stellen (`set_grp3d_async`). Ohne das liest der Chip seine Befehle, aber sein erster Schreibzugriff endet nie. Die Takte und den Strom des Grafikchips verwaltet ebenfalls das Modem.
+
+`tools/rib-kernel49` baut zwei Abbilder: `Pre3-49.uImage` für Tests und `Pre3-49-internal.uImage`. Das zweite startet das installierte Android 8.1 einmal mit 4.9, fest installiert bleibt 3.4.113:
+
+`RIB_K34=out/pre3/k49 tools/rib-try34 SHA256 --internal SCHRITTE`
+
+Geprüft am 20.12.2026 mit Android 8.1: Sperrbildschirm mit der Adreno-Grafik, Einstellungen öffnen und blättern, WLAN, Display aus und an, Datenverbrauch je App, Neustart. Der Zeitvergleich mit 3.4 stammt aus je einem Lauf mit denselben Schritten:
+
+| | 3.4.113 | 4.9.337 |
+| --- | --- | --- |
+| Android startklar nach | 34 s | 37 s |
+| Bilder beim Blättern | 760 | 778 |
+| Zeit pro Bild, Mitte | 17 ms | 19 ms |
+| Zeit pro Bild, 95 % darunter | 23 ms | 23 ms |
+
+- Den Datenverbrauch je App zählt `xt_qtaguid`. Es fehlt im Zweig android-4.9-q und kommt deshalb aus android-4.9-p. Ohne das Modul wartet Android bei jedem Start 30 Sekunden vergeblich.
+
+Es fehlen: Ton und Kameras.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.

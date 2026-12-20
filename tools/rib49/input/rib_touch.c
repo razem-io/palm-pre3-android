@@ -102,9 +102,12 @@ static struct platform_device *rib_touch_devices[] __initdata = {
 	&rib_touch_line, &rib_touch,
 };
 
-/* The limit for a test start is in the first program here, see init.c. */
+void rib_watchdog_alive(unsigned int seconds);
+
+/* "alive" in rib_test.c: when the phone restarts by itself. */
 void rib_test_alive(unsigned int seconds)
 {
+	rib_watchdog_alive(seconds);
 }
 
 static int __init rib_touch_init(void)

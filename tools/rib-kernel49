@@ -24,6 +24,12 @@ mkdir -p "$out/from34"
 for f in proccomm-regulator.c proccomm-regulator.h board-msm7x30-regulator.c board-msm7x30-regulator.h; do
     git -C sources/kernel34n show "$(lock kernel34n):arch/arm/mach-msm/$f" > "$out/from34/$f"
 done
+# Counting data per app: Android 10 does it in another way, so the branch for it
+# no longer has this, the one for Android 9 does. Both lie in sources/kernel49.
+mkdir -p "$out/from49p"
+for f in include/linux/netfilter/xt_qtaguid.h net/netfilter/xt_qtaguid{.c,_internal.h,_print.c,_print.h}; do
+    git -C sources/kernel49 show "$(lock kernel49p):$f" > "$out/from49p/${f##*/}"
+done
 mkdir -p "$out/from316"
 for f in drivers/mmc/host/msm_sdcc.c drivers/mmc/host/msm_sdcc.h include/linux/platform_data/mmc-msm_sdcc.h; do
     git -C sources/kernel316 show "$(lock kernel316):$f" > "$out/from316/${f##*/}"
@@ -78,18 +84,19 @@ bash /rib49/patch-modem
 bash /rib49/patch-sleep
 bash /rib49/patch-wifi
 bash /rib49/patch-gpu
+bash /rib49/patch-android
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 mk allnoconfig > /out/config.log 2>&1 || { tail -20 /out/config.log; exit 1; }
 # Choices hide later options, so a second round may find more.
 for round in 1 2 3; do
-    cat /rib49/config | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
+    cat /rib49/config /rib49/config-android | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
         sed -i "/^$k=/d; /^# $k is not set/d" .config
         if test "$v" = n; then echo "# $k is not set"; else echo "$k=$v"; fi >> .config
     done
     mk olddefconfig > /out/config.log 2>&1
 done
-cat /rib49/config | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
+cat /rib49/config /rib49/config-android | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
     if test "$v" = n; then
         if grep -q "^$k=" .config; then echo "still on: $k"; fi
     else grep -qxF "$k=$v" .config || echo "not set: $k=$v"; fi

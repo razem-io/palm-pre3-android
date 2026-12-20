@@ -96,8 +96,8 @@ int main(void){
         restart_after(300);
         struct utsname u;
         uname(&u);
-        /* 3.4.113 is the kernel of Android 8.1, 3.4.82 that of 4.4. */
-        if(!strncmp(u.release,"3.4.113",7))internal_start81();else internal_start();
+        /* 3.4.113 and 4.9 are kernels of Android 8.1, 3.4.82 that of 4.4. */
+        if(strncmp(u.release,"3.4.82",6))internal_start81();else internal_start();
         run_android(-1);
     }
     while(now()-start<LIFETIME){

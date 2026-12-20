@@ -41,7 +41,9 @@ android=None;attach=False
 if sys.argv[1:2]==['--attach'] and len(sys.argv)==3: android=Path(sys.argv[2]);attach=True;sys.argv[1]=None
 elif len(sys.argv)==4 and sys.argv[2] in ('--android','--internal'): android=Path(sys.argv[3]);attach=sys.argv[2]=='--internal'
 elif len(sys.argv)!=2: sys.exit('Usage: rib-try34 SHA256 [--android FILE | --android81 FILE | --internal FILE] | --attach FILE')
-img=(out/('Pre3-34-internal.uImage' if attach else 'Pre3-34.uImage')).read_bytes()
+# RIB_K34=out/pre3/k49 starts the installed Android 8.1 with Linux 4.9.
+name='Pre3-49' if out.name=='k49' else 'Pre3-34'
+img=(out/(name+('-internal.uImage' if attach else '.uImage'))).read_bytes()
 if sys.argv[1] and hashlib.sha256(img).hexdigest()!=sys.argv[1]: sys.exit('Hash mismatch')
 # bootie hangs on large images. 4033760 bytes worked, 6728608 did not.
 if len(img)>4100000: sys.exit(f'Image too large for bootie: {len(img)} bytes')

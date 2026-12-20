@@ -3,3 +3,4 @@ kernel34n https://github.com/acroreiser/NougatXperiaKernel.git 0623923f35602138b
 kernelflo https://github.com/LineageOS/android_kernel_google_msm.git a4b9cf707b9acf6e5f6089d1121ae973efe399b0
 kernel49 https://android.googlesource.com/kernel/common f9b8314c64640cd10c7b14ce9d2a11a0dc02a941
 kernel316 https://github.com/torvalds/linux.git 19583ca584d6f574384e17fe7613dfaeadcdc4a6
+kernel49p https://android.googlesource.com/kernel/common fcd77ea65e5a4cb3fcd49e36e0a1526079e8d44f
