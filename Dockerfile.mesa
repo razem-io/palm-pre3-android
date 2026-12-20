@@ -1,7 +1,10 @@
-# Build the free graphics driver (Mesa) for tests without Android.
+# Build the free graphics driver (Mesa) for the Pre 3.
 FROM debian:trixie-slim
 RUN dpkg --add-architecture armhf && apt-get update && apt-get install -y --no-install-recommends \
     meson ninja-build pkg-config bison flex ccache git \
     python3-mako python3-yaml python3-lxml python3-packaging \
     gcc g++ gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf \
     libdrm-dev:armhf libexpat1-dev:armhf zlib1g-dev:armhf && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends clang lld llvm dpkg-dev && rm -rf /var/lib/apt/lists/*
+RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources && apt-get update && \
+    mkdir /libdrm && cd /libdrm && apt-get source --only-source libdrm && mv libdrm-*/ src && rm -rf /var/lib/apt/lists/*

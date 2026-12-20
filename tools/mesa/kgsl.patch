@@ -1,3 +1,63 @@
+diff --git a/src/egl/drivers/dri2/egl_dri2.c b/src/egl/drivers/dri2/egl_dri2.c
+index 3fab8181371..8dab55b3ae9 100644
+--- a/src/egl/drivers/dri2/egl_dri2.c
++++ b/src/egl/drivers/dri2/egl_dri2.c
+@@ -850,6 +850,10 @@ dri2_setup_device(_EGLDisplay *disp, EGLBoolean software)
+    _EGLDevice *dev;
+    int render_fd;
+ 
++   /* KGSL has no DRM device, so the display gets the software one. */
++   if (dri2_dpy->driver_name && !strcmp(dri2_dpy->driver_name, "kgsl"))
++      software = true;
++
+    /* If we're not software, we need a DRM node FD */
+    assert(software || dri2_dpy->fd_render_gpu >= 0);
+ 
+diff --git a/src/egl/drivers/dri2/platform_android.c b/src/egl/drivers/dri2/platform_android.c
+index 5da2a2523b0..5fcc28303b1 100644
+--- a/src/egl/drivers/dri2/platform_android.c
++++ b/src/egl/drivers/dri2/platform_android.c
+@@ -657,8 +657,23 @@ droid_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
+        * a callback to ANativeWindow_dequeueBuffer, in which case
+        * dri2_surf->buffer remains null.
+        */
+-      if (dri2_surf->buffer)
++      if (dri2_surf->buffer) {
++         _EGLContext *ctx = _eglGetCurrentContext();
++
++         /* Without fence files nobody else can wait for the GPU. */
++         if (!disp->Extensions.ANDROID_native_fence_sync && ctx) {
++            struct dri_context *dri_ctx =
++               dri2_egl_context(ctx)->dri_context;
++            void *fence = dri_ctx ? dri_create_fence(dri_ctx) : NULL;
++
++            if (fence) {
++               dri_client_wait_sync(dri_ctx, fence, __DRI2_FENCE_FLAG_FLUSH_COMMANDS,
++                                    OS_TIMEOUT_INFINITE);
++               dri_destroy_fence(dri2_dpy->dri_screen_render_gpu, fence);
++            }
++         }
+          droid_window_enqueue_buffer(disp, dri2_surf);
++      }
+ 
+       dri_invalidate_drawable(dri2_surf->dri_drawable);
+    }
+@@ -1157,6 +1172,15 @@ droid_open_device(_EGLDisplay *disp, bool swrast)
+       dev_list = _eglDeviceNext(dev_list);
+    }
+ 
++   /* The older Qualcomm driver is not a DRM driver and so not in the list. */
++   if (dri2_dpy->fd_render_gpu < 0 && !swrast) {
++      dri2_dpy->fd_render_gpu = loader_open_device("/dev/kgsl-3d0");
++      if (dri2_dpy->fd_render_gpu >= 0 && !droid_probe_device(disp, false)) {
++         close(dri2_dpy->fd_render_gpu);
++         dri2_dpy->fd_render_gpu = -1;
++      }
++   }
++
+    if (dri2_dpy->fd_render_gpu < 0) {
+       _eglLog(_EGL_WARNING, "Failed to open %s DRM device",
+               vendor_name ? "desired" : "any");
 diff --git a/src/egl/drivers/dri2/platform_surfaceless.c b/src/egl/drivers/dri2/platform_surfaceless.c
 index 16b4e3d6033..efb430054b0 100644
 --- a/src/egl/drivers/dri2/platform_surfaceless.c
@@ -102,19 +162,28 @@ index 6c64e64171a..e7e1c66ed8e 100644
        return NULL;
 diff --git a/src/freedreno/drm/kgsl/kgsl_bo.c b/src/freedreno/drm/kgsl/kgsl_bo.c
 new file mode 100644
-index 00000000000..cbd4b19173b
+index 00000000000..0cf85deed0f
 --- /dev/null
 +++ b/src/freedreno/drm/kgsl/kgsl_bo.c
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,201 @@
 +/*
 + * SPDX-License-Identifier: MIT
 + */
 +
 +#include <errno.h>
++#include <fcntl.h>
++#include <unistd.h>
++#include <sys/mman.h>
 +
 +#include "util/u_math.h"
 +
 +#include "kgsl_priv.h"
++
++/* Its ROP_ names would break the register headers. */
++#include <linux/fb.h>
++
++/* linux/ashmem.h is not part of the headers of the kernel. */
++#define ASHMEM_GET_SIZE _IO(0x77, 4)
 +
 +static int
 +kgsl_bo_offset(struct fd_bo *bo, uint64_t *offset)
@@ -220,7 +289,58 @@ index 00000000000..cbd4b19173b
 +struct fd_bo *
 +kgsl_bo_from_dmabuf(struct fd_device *dev, int fd)
 +{
-+   return NULL;
++   struct kgsl_map_user_mem req = { .fd = fd };
++   struct fb_fix_screeninfo fix;
++   void *map = NULL;
++
++   /* Android on these devices shares ashmem files and the framebuffer. */
++   int size = ioctl(fd, ASHMEM_GET_SIZE, NULL);
++   if (size > 0) {
++      map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++      if (map == MAP_FAILED) {
++         ERROR_MSG("mapping a shared buffer failed: %s", strerror(errno));
++         return NULL;
++      }
++      req.memtype = KGSL_USER_MEM_TYPE_ASHMEM;
++      req.len = size;
++      req.hostptr = (uint32_t)(uintptr_t)map;
++   } else if (!ioctl(fd, FBIOGET_FSCREENINFO, &fix)) {
++      size = fix.smem_len;
++      req.memtype = KGSL_USER_MEM_TYPE_PMEM;
++      req.len = size;
++   } else {
++      ERROR_MSG("unknown kind of shared buffer");
++      return NULL;
++   }
++
++   int ret = kgsl_ioctl(dev->fd, IOCTL_KGSL_MAP_USER_MEM, &req);
++   struct kgsl_gpumem_get_info info = { .gpuaddr = req.gpuaddr };
++   if (!ret)
++      ret = kgsl_ioctl(dev->fd, IOCTL_KGSL_GPUMEM_GET_INFO, &info);
++   if (ret) {
++      ERROR_MSG("importing a shared buffer failed: %s", strerror(-ret));
++      if (map)
++         munmap(map, size);
++      return NULL;
++   }
++
++   struct fd_bo *bo = bo_init(dev, size, info.id, req.gpuaddr);
++   if (!bo) {
++      struct kgsl_gpumem_free_id free_req = { .id = info.id };
++      kgsl_ioctl(dev->fd, IOCTL_KGSL_GPUMEM_FREE_ID, &free_req);
++      if (map)
++         munmap(map, size);
++      return NULL;
++   }
++   bo->map = map;
++   bo->bo_reuse = NO_CACHE;
++   bo->alloc_flags |= FD_BO_SHARED;
++
++   simple_mtx_lock(&table_lock);
++   _mesa_hash_table_insert(dev->handle_table, &bo->handle, bo);
++   simple_mtx_unlock(&table_lock);
++
++   return bo;
 +}
 +
 +void
@@ -467,10 +587,10 @@ index 00000000000..cf2d4bb4acb
 +}
 diff --git a/src/freedreno/drm/kgsl/kgsl_priv.h b/src/freedreno/drm/kgsl/kgsl_priv.h
 new file mode 100644
-index 00000000000..ed3086d76f9
+index 00000000000..739155fc6b3
 --- /dev/null
 +++ b/src/freedreno/drm/kgsl/kgsl_priv.h
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,183 @@
 +/*
 + * Backend for the KGSL 3.14 kernel interface of 32-bit Adreno 2xx devices.
 + * SPDX-License-Identifier: MIT
@@ -565,6 +685,29 @@ index 00000000000..ed3086d76f9
 +   uint32_t pad;
 +};
 +
++struct kgsl_map_user_mem {
++   int fd;
++   uint32_t gpuaddr;
++   uint32_t len;
++   uint32_t offset;
++   uint32_t hostptr;
++   uint32_t memtype;
++   uint32_t flags;
++};
++
++#define KGSL_USER_MEM_TYPE_PMEM   0
++#define KGSL_USER_MEM_TYPE_ASHMEM 1
++
++struct kgsl_gpumem_get_info {
++   unsigned long gpuaddr;
++   uint32_t id;
++   uint32_t flags;
++   uint32_t size;
++   uint32_t mmapsize;
++   unsigned long useraddr;
++   uint32_t pad[4];
++};
++
 +#define KGSL_IOC_TYPE 0x09
 +#define IOCTL_KGSL_DEVICE_GETPROPERTY \
 +   _IOWR(KGSL_IOC_TYPE, 0x2, struct kgsl_device_getproperty)
@@ -576,6 +719,10 @@ index 00000000000..ed3086d76f9
 +   _IOWR(KGSL_IOC_TYPE, 0x13, struct kgsl_drawctxt_create)
 +#define IOCTL_KGSL_DRAWCTXT_DESTROY \
 +   _IOW(KGSL_IOC_TYPE, 0x14, struct kgsl_drawctxt_destroy)
++#define IOCTL_KGSL_MAP_USER_MEM \
++   _IOWR(KGSL_IOC_TYPE, 0x15, struct kgsl_map_user_mem)
++#define IOCTL_KGSL_GPUMEM_GET_INFO \
++   _IOWR(KGSL_IOC_TYPE, 0x36, struct kgsl_gpumem_get_info)
 +#define IOCTL_KGSL_CMDSTREAM_FREEMEMONTIMESTAMP_CTXTID \
 +   _IOW(KGSL_IOC_TYPE, 0x17, struct kgsl_cmdstream_freememontimestamp_ctxtid)
 +#define IOCTL_KGSL_GPUMEM_ALLOC_ID \
@@ -792,6 +939,142 @@ index 0b84cfa115c..e755d0e4a9a 100644
     } else {
        /* # of rings equates to number of unique priority values: */
        screen->priority_mask = (1 << val) - 1;
+diff --git a/src/gallium/targets/dri/dri.sym.in b/src/gallium/targets/dri/dri.sym.in
+index f2ea9f564ff..bb18b2d4a1d 100644
+--- a/src/gallium/targets/dri/dri.sym.in
++++ b/src/gallium/targets/dri/dri.sym.in
+@@ -7,7 +7,10 @@
+                 _mesa_glapi_set_context;
+                 _mesa_glapi_set_dispatch;
+                 _mesa_glapi_tls_Context;
++                __emutls_get_address;
++                __emutls_v._mesa_glapi_tls_Context;
+                 _mesa_glapi_tls_Dispatch;
++                __emutls_v._mesa_glapi_tls_Dispatch;
+ 
+ 		ddebug_screen_create;
+ 		noop_screen_create;
+diff --git a/src/gallium/targets/dri/emutls.c b/src/gallium/targets/dri/emutls.c
+new file mode 100644
+index 00000000000..0b3613ed6da
+--- /dev/null
++++ b/src/gallium/targets/dri/emutls.c
+@@ -0,0 +1,95 @@
++/*
++ * Thread-local variables for Android before API level 29.
++ * SPDX-License-Identifier: MIT
++ *
++ * The compiler emulates them there, and every library gets its own hidden
++ * copy of the code behind it. A variable that two libraries share, like the
++ * current GL dispatch table, then has different values in each of them. So
++ * this library exports one implementation for itself, libEGL and libGLES.
++ */
++
++#include <pthread.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++struct emutls_control {
++   size_t size;
++   size_t align;
++   uintptr_t index; /* from 1, 0 before the first use */
++   const void *value;
++};
++
++struct emutls_array {
++   uintptr_t size;
++   void *data[];
++};
++
++static pthread_key_t key;
++static pthread_once_t once = PTHREAD_ONCE_INIT;
++static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
++static uintptr_t used;
++
++static void
++destroy(void *ptr)
++{
++   struct emutls_array *array = ptr;
++
++   for (uintptr_t i = 0; i < array->size; i++)
++      free(array->data[i]);
++   free(array);
++}
++
++static void
++init(void)
++{
++   if (pthread_key_create(&key, destroy))
++      abort();
++}
++
++/* Only the compiler calls it. */
++void *__emutls_get_address(struct emutls_control *control);
++
++__attribute__((visibility("default"))) void *
++__emutls_get_address(struct emutls_control *control)
++{
++   uintptr_t index = __atomic_load_n(&control->index, __ATOMIC_ACQUIRE);
++
++   if (!index) {
++      pthread_once(&once, init);
++      pthread_mutex_lock(&mutex);
++      index = control->index;
++      if (!index) {
++         index = ++used;
++         __atomic_store_n(&control->index, index, __ATOMIC_RELEASE);
++      }
++      pthread_mutex_unlock(&mutex);
++   }
++
++   struct emutls_array *array = pthread_getspecific(key);
++   if (!array || array->size < index) {
++      uintptr_t old = array ? array->size : 0, size = index + 15;
++
++      array = realloc(array, sizeof(*array) + size * sizeof(void *));
++      if (!array)
++         abort();
++      memset(array->data + old, 0, (size - old) * sizeof(void *));
++      array->size = size;
++      pthread_setspecific(key, array);
++   }
++
++   void *data = array->data[index - 1];
++   if (!data) {
++      size_t align = control->align < sizeof(void *) ? sizeof(void *)
++                                                     : control->align;
++      if (posix_memalign(&data, align, control->size))
++         abort();
++      if (control->value)
++         memcpy(data, control->value, control->size);
++      else
++         memset(data, 0, control->size);
++      array->data[index - 1] = data;
++   }
++
++   return data;
++}
+diff --git a/src/gallium/targets/dri/meson.build b/src/gallium/targets/dri/meson.build
+index c526ffef4a1..9821396ff8e 100644
+--- a/src/gallium/targets/dri/meson.build
++++ b/src/gallium/targets/dri/meson.build
+@@ -39,9 +39,14 @@ else
+   libgallium_name = 'gallium-@0@'.format(meson.project_version())
+ endif
+ 
++gallium_dri_files = files('dri_target.c')
++if with_platform_android and get_option('platform-sdk-version') < 29
++  gallium_dri_files += files('emutls.c')
++endif
++
+ libgallium_dri = shared_library(
+   libgallium_name,
+-  files('dri_target.c'),
++  gallium_dri_files,
+   include_directories : [
+     inc_include, inc_src, inc_mesa, inc_gallium, inc_gallium_aux, inc_util, inc_gallium_drivers,
+     inc_gallium_winsys, include_directories('../../frontends/dri'),
 diff --git a/src/loader/loader.c b/src/loader/loader.c
 index 50426eb90b7..7e9e28cd146 100644
 --- a/src/loader/loader.c
@@ -811,3 +1094,21 @@ index 50426eb90b7..7e9e28cd146 100644
     drmVersionPtr version = drmGetVersion(fd);
  
     if (!version) {
+diff --git a/src/util/u_gralloc/u_gralloc_fallback.c b/src/util/u_gralloc/u_gralloc_fallback.c
+index 44fb32d8cfd..10e3c22962f 100644
+--- a/src/util/u_gralloc/u_gralloc_fallback.c
++++ b/src/util/u_gralloc/u_gralloc_fallback.c
+@@ -153,6 +153,13 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
+       /* This UBWC flag was introduced in a5xx. */
+       bool ubwc = hnd->handle->data[hnd->handle->numFds + 1] & 0x08000000;
+       out->modifier = ubwc ? DRM_FORMAT_MOD_QCOM_COMPRESSED : DRM_FORMAT_MOD_LINEAR;
++
++      /* Old versions hand out parts of the framebuffer: the flags are
++       * followed by the size and the offset.
++       */
++      const int *ints = hnd->handle->data + hnd->handle->numFds;
++      if (hnd->handle->numInts == 12 && (ints[1] & 1))
++         out->offsets[0] = ints[3];
+    }
+ #endif
+ 

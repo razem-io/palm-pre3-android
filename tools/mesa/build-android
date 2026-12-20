@@ -1,0 +1,75 @@
+#!/bin/bash
+# Build the free graphics driver for Android 8.1 against the files of the
+# Android build in the volume rib-a81. The result is out/pre3/mesa/android.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+mkdir -p out/pre3/mesa/android
+docker run --network none --rm -v "$PWD/sources/mesa:/m:ro" -v rib-a81:/a:ro \
+    -v "$PWD/out/pre3/mesa/android:/out" -v rib-mesa:/b webos-android:mesa bash -ec '
+export CCACHE_DIR=/b/ccache
+L=/a/out/target/product/rib/system/lib O=/a/out/target/product/rib/obj/lib
+G=/a/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/lib/gcc/arm-linux-androideabi/4.9.x/armv7-a
+C=/a/bionic/libc; R=$(clang -print-resource-dir)
+T="--target=armv7a-linux-androideabi27 -mcpu=cortex-a8 -mfpu=neon -mfloat-abi=softfp -marm"
+INC="-isystem $C/arch-arm/include -isystem $C/include -isystem $C/kernel/uapi -isystem $C/kernel/uapi/asm-arm -isystem $C/kernel/android/uapi"
+mkdir -p /b/bin
+cat >/b/bin/acc <<E
+#!/bin/sh
+exec ccache clang $T -nostdinc -isystem $R/include $INC "\$@"
+E
+cat >/b/bin/acxx <<E
+#!/bin/sh
+exec ccache clang++ $T -nostdinc -nostdinc++ -isystem /a/external/libcxx/include -isystem /a/external/libcxxabi/include -isystem $R/include $INC "\$@"
+E
+# The linker part: shared libraries get the start files of Android.
+cat >/b/bin/ald <<E
+#!/bin/sh
+b=$O/crtbegin_dynamic.o e=$O/crtend_android.o
+for a; do [ "\$a" = -shared ] && b=$O/crtbegin_so.o e=$O/crtend_so.o; done
+case " \$* " in *" -c "*|*" -E "*|*" -S "*|*" --version "*|*" -v "*) exec \$AR_CC "\$@";; esac
+exec \$AR_CC -nostdlib -fuse-ld=lld -Wl,--hash-style=both,-z,noexecstack,--no-undefined,--undefined-version,-dynamic-linker,/system/bin/linker,-rpath,/system/lib/egl \$b "\$@" -L$L $G/libgcc.a \$AR_LIB -lc -lm -ldl $G/libgcc.a \$e
+E
+printf "#!/bin/sh\nexport AR_CC=/b/bin/acc AR_LIB=\nexec /b/bin/ald \"\$@\"\n" >/b/bin/android-cc
+printf "#!/bin/sh\nexport AR_CC=/b/bin/acxx AR_LIB=-lc++\nexec /b/bin/ald \"\$@\"\n" >/b/bin/android-c++
+chmod +x /b/bin/*
+mkdir -p /b/pc
+printf "Name: zlib\nDescription: zlib\nVersion: 1.2.11\nCflags: -I/a/external/zlib\nLibs: -L$L -lz\n" >/b/pc/zlib.pc
+tr "\"" "\047" >/b/cross-android <<E
+[binaries]
+c = "/b/bin/android-cc"
+cpp = "/b/bin/android-c++"
+ar = "llvm-ar"
+strip = "llvm-strip"
+pkg-config = "pkg-config"
+[properties]
+pkg_config_libdir = "/b/pc"
+needs_exe_wrapper = true
+[host_machine]
+system = "android"
+cpu_family = "arm"
+cpu = "armv7"
+endian = "little"
+E
+if [ ! -e /b/libdrm/build.ninja ]; then
+    meson setup /b/libdrm /libdrm/src --cross-file /b/cross-android --prefix=/usr -Dbuildtype=release --default-library=static \
+        -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled -Dfreedreno=disabled -Dvc4=disabled \
+        -Detnaviv=disabled -Dcairo-tests=disabled -Dman-pages=disabled -Dvalgrind=disabled -Dtests=false >/b/drm.log || { tail -30 /b/drm.log; exit 1; }
+fi
+ninja -C /b/libdrm >/b/drm.log || { tail -40 /b/drm.log; exit 1; }
+DESTDIR=/b/drm-inst meson install -C /b/libdrm --no-rebuild >/dev/null
+sed "s,^prefix=.*,prefix=/b/drm-inst/usr," $(find /b/drm-inst -name libdrm.pc | head -1) >/b/pc/libdrm.pc
+test -e /b/android/build.ninja || meson setup --wrap-mode=nofallback /b/android /m --cross-file /b/cross-android --prefix=/usr \
+    -Dbuildtype=release -Db_ndebug=${NDEBUG:-true} -Dplatforms=android -Dplatform-sdk-version=27 -Dandroid-stub=true \
+    -Dandroid-libbacktrace=disabled -Dgallium-drivers=freedreno -Dvulkan-drivers= -Dfreedreno-kmds=msm,kgsl -Dgbm=disabled \
+    -Degl=enabled -Dgles1=enabled -Dgles2=enabled -Dopengl=false -Dglvnd=disabled -Dllvm=disabled -Dvalgrind=disabled \
+    -Dlibunwind=disabled -Dlmsensors=disabled -Dzstd=disabled -Dzlib=enabled -Dexpat=disabled -Dxmlconfig=disabled \
+    -Dshader-cache=disabled -Dtools= -Dbuild-tests=false -Dvideo-codecs= -Degl-lib-suffix=_mesa -Dgles-lib-suffix=_mesa \
+    >/b/setup-a.log || { tail -30 /b/setup-a.log; exit 1; }
+ninja -k 40 -C /b/android >/b/build-a.log || { grep -E "error:|undefined" /b/build-a.log | sort | uniq -c | sort -rn | cut -c1-260 | head -50; exit 1; }
+rm -rf /b/inst-a; DESTDIR=/b/inst-a meson install -C /b/android --no-rebuild >/dev/null
+rm -rf /out/egl; mkdir -p /out/egl
+for f in EGL GLESv1_CM GLESv2; do cp -L /b/inst-a/usr/lib/lib${f}_mesa.so /out/egl/; done
+cp -L /b/inst-a/usr/lib/libgallium*.so /out/egl/
+llvm-strip /out/egl/*.so; ls -l /out/egl
+llvm-readelf -d /out/egl/*.so | grep -E "NEEDED|SONAME|RUNPATH" | sort | uniq -c
+'
