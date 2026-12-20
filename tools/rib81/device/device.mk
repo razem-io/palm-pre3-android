@@ -38,6 +38,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     device/palm/rib/audio_policy.conf:system/etc/audio_policy.conf \
     device/palm/rib/handheld.xml:system/etc/permissions/handheld.xml \
+    device/palm/rib/media_profiles.xml:system/etc/media_profiles.xml \
     frameworks/native/data/etc/android.hardware.wifi.xml:system/etc/permissions/android.hardware.wifi.xml \
     frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:system/etc/permissions/android.hardware.sensor.accelerometer.xml \
     frameworks/native/data/etc/android.hardware.sensor.compass.xml:system/etc/permissions/android.hardware.sensor.compass.xml \

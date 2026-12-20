@@ -64,7 +64,7 @@ k=/a/system/core/lmkd/lmkd.c
 sed -i "s/^    use_inkernel_interface = has_inkernel_module && !is_go_device;\$/    use_inkernel_interface = has_inkernel_module;  \/\/ rib: 3.4 has no other/" $k
 grep -q "rib: 3.4 has no other" $k
 # The newer half of the camera app insists on a camera at the back, the older one
-# also works with the front camera alone.
+# also works with a kernel that only knows the front camera.
 c=/a/packages/apps/Camera2/src/com/android/camera/one/config/OneCameraFeatureConfigCreator.java
 sed -i "s/^        boolean useCaptureModule = true;\$/        boolean useCaptureModule = false;  \/\/ rib: no camera at the back/" $c
 grep -q "rib: no camera at the back" $c
