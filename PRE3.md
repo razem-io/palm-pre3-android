@@ -635,11 +635,11 @@ CPU-Takt und Spannung regelt `rib_cpu.c` mit Palms Stufen von 122,88 bis 1401,6 
 
 Die Pins (`gpio-msm-v1` aus 3.16) melden Schieber und Klingelschalter. Am zweiten I2C-Bus (Treiber aus 3.4, `patch-io`) antworten alle sieben Chips.
 
-Der Bildschirm läuft mit den Treibern der 3.4-Fassung (`patch-video` und `tools/rib49/video`), damit Android 8.1 und seine Grafikdateien später unverändert weiterlaufen. Das Panel antwortet mit seiner Kennung, ein Testprogramm zeigt 60 Bilder pro Sekunde (16,5 ms pro Bild, gemessen wie unter 3.4). Aus- und Wiedereinschalten klappt aus Android heraus. Auf das Display geschaut hat unter 4.9 noch niemand, geprüft ist nur ein Bildschirmfoto. Das Modem braucht für den Takt der Bildschirmleitung auch eine Höchstrate, sonst bleibt es bei einem Viertel der Geschwindigkeit; `clk_set_max_rate` von 4.9 sagt sie ihm nicht.
+Der Bildschirm läuft mit den Treibern der 3.4-Fassung (`patch-video` und `tools/rib49/video`), damit Android 8.1 und seine Grafikdateien später unverändert weiterlaufen. Das Panel antwortet mit seiner Kennung, ein Testprogramm zeigt 60 Bilder pro Sekunde (16,5 ms pro Bild, gemessen wie unter 3.4). Aus- und Wiedereinschalten klappt aus Android heraus. Das Modem braucht für den Takt der Bildschirmleitung auch eine Höchstrate, sonst bleibt es bei einem Viertel der Geschwindigkeit; `clk_set_max_rate` von 4.9 sagt sie ihm nicht.
 
 Stromchip, Tastatur und Touch kommen aus `patch-input` und `tools/rib49/input`. Der Stromchip PM8058 hat einen eigenen kleinen Treiber, weil der von 4.9 einen Device Tree verlangt; den Bus teilt er sich über die Sperre im gemeinsamen Speicher mit dem Modem. Seine 40 Pin-Einstellungen sind gleich wie unter 3.4. Alle 35 Tasten der Tastatur, Lautstärke, Ein/Aus und Schieber melden beim nachgestellten Drücken den richtigen Code.
 
-Der Touch-Chip sendet an Palms Touch-Programm wie unter 3.4: 11.572 Bytes ohne Fehler, als die Versorgung zum Test aus- und eingeschaltet wurde, und das Programm erkannte daraus eine Berührung. Mit dem Finger hat es unter 4.9 noch niemand probiert.
+Der Touch-Chip sendet an Palms Touch-Programm wie unter 3.4: 11.572 Bytes ohne Fehler, als die Versorgung zum Test aus- und eingeschaltet wurde, und das Programm erkannte daraus eine Berührung. Mit dem Finger funktioniert es auch.
 
 - Ohne laufendes Touch-Programm bleibt der Chip still, auch unter 3.4 und auch nach einem Reset. Null Bytes sind dann kein Fehler.
 - Nicht alle Pin-Register über `/dev/mem` auslesen: Ein solcher Abzug hat das Telefon unter 3.4 und 4.9 sofort neu gestartet. `/sys/kernel/debug/gpio` zeigt dasselbe gefahrlos.
@@ -654,7 +654,7 @@ Den Schlaf steuert `tools/rib49/modem/rib_sleep.c`. Das Modem schaltet den Proze
 - `/sys/power/pm_test` probt die Stufen einzelner Treiber.
 - `echo 8 > /sys/module/rib_sleep/parameters/wake_after`, dann `echo mem > /sys/power/state`: Das Telefon schläft höchstens acht Sekunden. Der Wert gilt nur für den nächsten Schlaf, ein Wecker kann ihn früher beenden.
 
-Geprüft sind Schlafzeiten von 3 bis 40 Sekunden. Arbeitsspeicher und Uhr stimmen danach. Interner Speicher, Display-Ansteuerung, Tasten und die Rettung bei einem Hänger laufen weiter, die USB-Verbindung bleibt nutzbar. Nicht geprüft sind das Wecken durch die Einschalttaste, Stunden am Stück und der Verbrauch. Dem Modem muss der Kernel sagen, dass der Arbeitsspeicher seinen Inhalt behalten soll (`MEMORY_KEEPS_DATA`).
+Geprüft sind Schlafzeiten von 3 bis 40 Sekunden. Arbeitsspeicher und Uhr stimmen danach. Interner Speicher, Display-Ansteuerung, Tasten und die Rettung bei einem Hänger laufen weiter, die USB-Verbindung bleibt nutzbar. Die Einschalttaste weckt das Telefon. Nicht geprüft sind Stunden am Stück und der Verbrauch. Dem Modem muss der Kernel sagen, dass der Arbeitsspeicher seinen Inhalt behalten soll (`MEMORY_KEEPS_DATA`).
 
 Damit Android 8.1 von selbst schläft, waren vier Änderungen nötig. Ob etwas das Einschlafen verhindert hat, zeigen `naps` und `refused` neben `wake_after`.
 
@@ -720,7 +720,7 @@ Damit sind alle Treiber der 3.4-Fassung nach 4.9 übertragen.
 
 Am installierten System kam beim Testbild der Frontkamera kurz nach dem Start einmal ein anderer Prüfwert heraus, in drei Aufnahmen derselbe. Nach dem Schlafversuch war er wieder gleich wie unter 3.4. Die Ursache ist nicht geklärt.
 
-Vergleich beider Kernel unter Android 8.1 am 20.12.2026: Sensoren, GPS-Suche (drinnen, ohne Satelliten), Mobilfunk-Schnittstellen, Laden, Uhr und Kameras verhalten sich gleich, auch nach mehreren Schlafphasen. Blättern nach sieben Schlafphasen: 715 Bilder, 19 ms in der Mitte. Die Lastanzeige liegt im Leerlauf bei 3 oder mehr, weil Threads der Modemverbindung ununterbrochen warten; unter 3.4 ist das ebenso. Nicht übertragen sind Teile, die Android 8.1 hier nicht benutzt: DSP-Decoder für einzelne Musikformate, UKW-Radio, `msm_mvs` und `rtc1`. Es fehlen noch der Blick auf das Display, ein echter Finger und die Einschalttaste.
+Vergleich beider Kernel unter Android 8.1 am 20.12.2026: Sensoren, GPS-Suche (drinnen, ohne Satelliten), Mobilfunk-Schnittstellen, Laden, Uhr und Kameras verhalten sich gleich, auch nach mehreren Schlafphasen. Blättern nach sieben Schlafphasen: 715 Bilder, 19 ms in der Mitte. Die Lastanzeige liegt im Leerlauf bei 3 oder mehr, weil Threads der Modemverbindung ununterbrochen warten; unter 3.4 ist das ebenso. Nicht übertragen sind Teile, die Android 8.1 hier nicht benutzt: DSP-Decoder für einzelne Musikformate, UKW-Radio, `msm_mvs` und `rtc1`. Bild, Touch mit dem Finger und das Aufwachen mit der Einschalttaste hat der Besitzer am installierten System bestätigt.
 
 Fest installieren: in `--attach` den Schritt `boot81` mit `RIB_K34=out/pre3/k49` ausführen. Vorher muss das Android-Paket mit der neuen `libsuspend` auf dem Telefon sein, sonst schläft es unter 4.9 nie. Zurück zu 3.4 geht es mit demselben Schritt ohne `RIB_K34`.
 
