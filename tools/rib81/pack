@@ -30,7 +30,9 @@ cp -R /guest/rib/{lib,touch,panel.xml} rib/
 cp /guest/rib/ld bin/rib-ld
 cp /src/rib81/rib-setup.sh rib/
 printf "device.internal = 1\ntouch.deviceType = touchScreen\ntouch.orientationAware = 1\n" > usr/idc/Rib_Panel.idc
-cp /guest/rib-keypad.kl /guest/gpio-keys.kl usr/keylayout/
+# Android 8 refuses the whole file because of a flag it no longer knows.
+for k in rib-keypad gpio-keys; do sed -E "s/[[:space:]]+WAKE(_DROPPED)?([[:space:]]|\$)/ /g" /guest/$k.kl > usr/keylayout/$k.kl; done
+! grep -E "^key.*WAKE" usr/keylayout/rib-keypad.kl usr/keylayout/gpio-keys.kl | grep -vE "[[:space:]](WAKEUP|SOFT_WAKE)[[:space:]]*\$"
 cp /guest/rib-keypad.kcm usr/keychars/
 cp /a/frameworks/av/media/libstagefright/data/media_codecs_google_{audio,video}.xml vendor/etc/
 printf "<MediaCodecs>\n<Include href=\"media_codecs_google_audio.xml\"/>\n<Include href=\"media_codecs_google_video.xml\"/>\n</MediaCodecs>\n" > vendor/etc/media_codecs.xml
