@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build gles-test, with-egl and kgsl-trace for Android. Without with-egl the test uses the
+# Build gles-test, with-egl, swipe and kgsl-trace for Android. Without with-egl the test uses the
 # Adreno files of the phone.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -13,7 +13,7 @@ static void (*none[])(void)={(void (*)(void))-1,0};
 void *arrays[]={none,none,none};
 __asm__(".text\n.arm\n.global _start\n_start:\n mov r0,sp\n mov r1,#0\n ldr r2,=main\n ldr r3,=arrays\n b __libc_init\n.ltorg\n");
 C
-for t in gles-test with-egl; do
+for t in gles-test with-egl swipe; do
 arm-linux-gnueabi-gcc $inc -I/s/aosp-native/opengl/include -O2 -march=armv7-a -mfloat-abi=softfp -mfpu=neon -marm -fno-stack-protector -U_FORTIFY_SOURCE -DANDROID -D__ANDROID__ -std=gnu99 -fPIE -pie -Wl,-dynamic-linker,/system/bin/linker -nostdlib -Wl,--hash-style=sysv,--allow-shlib-undefined -L/out/api19/system/lib -o /out/mesa/$t-android /tmp/start.c /t/$t.c -lEGL -lGLESv2 -lm -lc -lgcc
 done
 arm-linux-gnueabi-gcc $inc -O2 -march=armv7-a -mfloat-abi=softfp -mfpu=neon -marm -fno-stack-protector -U_FORTIFY_SOURCE -DANDROID -std=gnu99 -fPIC -shared -nostdlib -Wl,--hash-style=sysv,--allow-shlib-undefined -L/out/api19/system/lib -o /out/mesa/kgsl-trace.so /t/kgsl-trace.c -lc -lgcc
