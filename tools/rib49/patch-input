@@ -1,0 +1,50 @@
+#!/bin/bash
+# Inside the 4.9 tree: power chip, keyboard and touch screen. The drivers of
+# 4.9 for the chip want a device tree, which the boot loader does not give.
+# /out/from34/input holds those of the 3.4 port.
+set -euo pipefail
+d=drivers/input/rib
+tmp=$(mktemp -d)
+cp -r /out/from34/input/. "$tmp/"
+cp -r /rib49/input/. "$tmp/"
+cp /rib34/ctp_uart.c /rib34/rib_test.c "$tmp/"
+cd "$tmp"
+sed -i 's/"..\/..\/tty\/serial\/msm_serial_hs_hwreg.h"/"msm_serial_hs_hwreg.h"/' ctp_uart.c
+sed -i 's/set_irq_flags(\(.*\), IRQF_VALID)/irq_clear_status_flags(\1, IRQ_NOREQUEST | IRQ_NOPROBE)/' pm8xxx-irq.c
+# Nobody asks the chip through this call any more, pm8xxx_get_irq_stat stays.
+perl -0pi -e 's/static int pm8xxx_irq_read_line\(.*?\n\}\n\n//s + s/\t\.irq_read_line[^\n]*\n// == 2 or die "pm irq"' pm8xxx-irq.c
+sed -i '/^#define pr_fmt/i #undef pr_fmt' pm8xxx-irq.c pm8xxx-gpio.c
+perl -0pi -e '
+s/gpio_chip(\.|->)dev\b/gpio_chip$1parent/g;
+$a = s/if \(gpiochip_remove\(&pm_gpio_chip->gpio_chip\)\)\n\t\tpr_err\("failed to remove gpio chip\\n"\);/gpiochip_remove(&pm_gpio_chip->gpio_chip);/g;
+die "pm gpio $a" unless $a == 2;
+' pm8xxx-gpio.c
+perl -0pi -e '
+$a = s/matrix_keypad_build_keymap\(keymap_data, PM8XXX_ROW_SHIFT,\s*kp->input->keycode, kp->input->keybit\);/rc = matrix_keypad_build_keymap(keymap_data, NULL, PM8XXX_MAX_ROWS,\n\t\t\tPM8XXX_MAX_COLS, kp->keycodes, kp->input);\n\tif (rc)\n\t\tgoto err_get_irq;/;
+$b = s/#include <linux\/input.h>\n/#include <linux\/input.h>\n#include <linux\/input\/matrix_keypad.h>\n/;
+die "keypad $a $b" unless "$a$b" eq "11";
+' pmic8xxx-keypad.c
+cd - >/dev/null
+mkdir -p $d
+(cd "$tmp"; find . -type f) | while read -r f; do
+    mkdir -p "$d/$(dirname "$f")"
+    cmp -s "$tmp/$f" "$d/$f" || cp "$tmp/$f" "$d/$f"
+done
+grep -q RIB_INPUT drivers/input/Kconfig || perl -0pi -e 's/\ncomment "Input Device Drivers"\n/$&
+config RIB_INPUT
+	bool "Power chip, keyboard and touch screen of the Palm Pre 3"
+	depends on FB_RIB
+	select INPUT_MATRIXKMAP
+
+config RIB_TEST
+	bool "Keys and touch without a finger, for tests"
+	depends on RIB_INPUT && DEBUG_FS
+/ == 1 or die "input Kconfig"' drivers/input/Kconfig
+grep -q RIB_INPUT drivers/input/Makefile || echo 'obj-$(CONFIG_RIB_INPUT)		+= rib/' >> drivers/input/Makefile
+# The chip has 256 interrupts, 3.16 only counted those it used.
+f=arch/arm/mach-msm/include/mach/irqs-7x30.h
+perl -0pi -e 's/#define NR_PMIC8058_IRQS\t\(.*?\n\t*NR_PMIC8058_MISC_IRQS\)/#define NR_PMIC8058_IRQS	256/s' $f
+grep -q 'NR_PMIC8058_IRQS	256' $f
+f=arch/arm/mach-msm/devices-msm7x30.c
+grep -q UART2DM_CLK $f || sed -i 's/^\tCLK_PCOM("core",\tUART2_CLK,.*/&\n\tCLK_PCOM("core_clk",\tUART2DM_CLK,	"msm_serial_hs.1", OFF),/' $f
+grep -q UART2DM_CLK $f

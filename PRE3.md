@@ -633,11 +633,18 @@ Der interne Speicher läuft über den Treiber aus 3.16 (`patch-mmc`) mit 8 Leitu
 
 CPU-Takt und Spannung regelt `rib_cpu.c` mit Palms Stufen von 122,88 bis 1401,6 MHz. Auf jeder Stufe nachgemessen, 2880 Wechsel zwischen allen Stufen ohne Fehler, Speicher danach fehlerfrei. Linux 3.4 hat für 184 MHz einen falschen Teiler und läuft dort nur mit 147 MHz.
 
-Die Pins (`gpio-msm-v1` aus 3.16) melden Schieber und Klingelschalter, die Tasten sind angemeldet, aber noch nicht gedrückt worden. Am zweiten I2C-Bus (Treiber aus 3.4, `patch-io`) antworten alle sieben Chips.
+Die Pins (`gpio-msm-v1` aus 3.16) melden Schieber und Klingelschalter. Am zweiten I2C-Bus (Treiber aus 3.4, `patch-io`) antworten alle sieben Chips.
 
 Der Bildschirm läuft mit den Treibern der 3.4-Fassung (`patch-video` und `tools/rib49/video`), damit Android 8.1 und seine Grafikdateien später unverändert weiterlaufen. Das Panel antwortet mit seiner Kennung, ein Testprogramm zeigt 60 Bilder pro Sekunde (16,5 ms pro Bild, gemessen wie unter 3.4). Ob das Bild richtig aussieht, hat noch niemand geprüft, ebenso Aus- und Wiedereinschalten. Einblendungen aus Androids Grafikspeicher kommen erst mit dem Grafiktreiber. Das Modem braucht für den Takt der Bildschirmleitung auch eine Höchstrate, sonst bleibt es bei einem Viertel der Geschwindigkeit; `clk_set_max_rate` von 4.9 sagt sie ihm nicht.
 
-Es fehlen: Touch, Tastatur und Stromchip, Modem-Verbindung und Schlaf, WLAN, Ton, Laden, Kameras, Grafik und die Einstellungen für Android.
+Stromchip, Tastatur und Touch kommen aus `patch-input` und `tools/rib49/input`. Der Stromchip PM8058 hat einen eigenen kleinen Treiber, weil der von 4.9 einen Device Tree verlangt; den Bus teilt er sich über die Sperre im gemeinsamen Speicher mit dem Modem. Seine 40 Pin-Einstellungen sind gleich wie unter 3.4. Alle 35 Tasten der Tastatur, Lautstärke, Ein/Aus und Schieber melden beim nachgestellten Drücken den richtigen Code.
+
+Der Touch-Chip sendet an Palms Touch-Programm wie unter 3.4: 11.572 Bytes ohne Fehler, als die Versorgung zum Test aus- und eingeschaltet wurde, und das Programm erkannte daraus eine Berührung. Mit dem Finger hat es unter 4.9 noch niemand probiert.
+
+- Ohne laufendes Touch-Programm bleibt der Chip still, auch unter 3.4 und auch nach einem Reset. Null Bytes sind dann kein Fehler.
+- Nicht alle Pin-Register über `/dev/mem` auslesen: Ein solcher Abzug hat das Telefon unter 3.4 und 4.9 sofort neu gestartet. `/sys/kernel/debug/gpio` zeigt dasselbe gefahrlos.
+
+Es fehlen: Modem-Verbindung und Schlaf, WLAN, Ton, Laden, Kameras, Grafik und die Einstellungen für Android.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.

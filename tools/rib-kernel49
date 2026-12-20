@@ -34,6 +34,15 @@ cd /old/drivers/video/msm
 cp mddi.c mddi_nt35560.c mddihost.c mddihosti.c mdp.c mdp4_overlay.c mdp4_overlay_mddi.c mdp4_util.c mdp_cursor.c \
     mdp_dma.c mdp_dma_s.c mdp_dma_tv.c mdp_vsync.c msm_fb.c msm_fb_panel.c *.h ../../leds/leds-lm3528.c ../../../include/linux/i2c_lm3528_led.h /new/
 cp ../../../include/linux/msm_mdp.h /new/linux_msm_mdp.h'
+mkdir -p "$out/from34/input"
+docker run --rm --network none -v rib-k34n:/old:ro -v "$out/from34/input:/new" webos-android:pre3 bash -ec '
+cd /old
+mkdir -p /new/compat/linux/input /new/compat/linux/mfd/pm8xxx
+cp drivers/mfd/pm8xxx-irq.c drivers/gpio/pm8xxx-gpio.c drivers/input/keyboard/pmic8xxx-keypad.c \
+    drivers/input/touchscreen/cy8ctma300_rib.c drivers/tty/serial/msm_serial_hs_hwreg.h /new/
+cp include/linux/mfd/pm8xxx/{core,irq,gpio}.h /new/compat/linux/mfd/pm8xxx/
+cp include/linux/input/pmic8xxx-keypad.h /new/compat/linux/input/
+cp include/linux/hsuart.h include/linux/cy8ctma300.h /new/compat/linux/'
 git -C sources/kernel316 show "$(lock kernel316):drivers/gpio/gpio-msm-v1.c" > "$out/from316/gpio-msm-v1.c"
 git -C sources/kernel34n show "$(lock kernel34n):drivers/i2c/busses/i2c-qup.c" > "$out/from34/i2c-qup.c"
 docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib49:/rib49:ro" -v "$PWD/tools/rib34:/rib34:ro" -v "$out:/out" webos-android:pre3 bash -ec '
@@ -44,6 +53,7 @@ bash /rib49/patch-mach
 bash /rib49/patch-mmc
 bash /rib49/patch-io
 bash /rib49/patch-video
+bash /rib49/patch-input
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 mk allnoconfig > /out/config.log 2>&1 || { tail -20 /out/config.log; exit 1; }
