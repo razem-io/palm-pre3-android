@@ -1,0 +1,23 @@
+#!/bin/bash
+# Fetch the source of LineageOS 15.1 (Android 8.1) into the Docker volume rib-a81.
+set -euo pipefail
+cd "$(dirname "$0")"
+docker build -q --target sync -t webos-android:a81-sync . >/dev/null
+docker volume create rib-a81 >/dev/null
+exec docker run --rm -i -v rib-a81:/a webos-android:a81-sync bash -ec '
+export HOME=/a/home; mkdir -p $HOME
+git config --global user.name build; git config --global user.email build@localhost; git config --global color.ui false
+[ -d .repo/manifests ] || repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --no-tags -g default,-darwin,-mips,-notdefault --no-repo-verify
+git lfs install --skip-repo >/dev/null
+mkdir -p .repo/local_manifests
+cat > .repo/local_manifests/rib.xml <<E
+<manifest>
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86" />
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86_64" />
+</manifest>
+E
+for try in 1 2 3 4 5; do
+  if repo sync -c -j12 --no-tags --no-clone-bundle --optimized-fetch --force-sync -q; then repo manifest -r -o /a/manifest-fixed.xml; echo SYNC complete; exit 0; fi
+  echo "SYNC try $try failed"; sleep 20
+done
+exit 1'

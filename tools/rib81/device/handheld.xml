@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What this port can do so far. -->
+<permissions>
+    <feature name="android.hardware.audio.output" />
+    <feature name="android.hardware.faketouch" />
+    <feature name="android.hardware.screen.portrait" />
+    <feature name="android.hardware.screen.landscape" />
+    <feature name="android.software.app_widgets" />
+    <feature name="android.software.home_screen" />
+    <feature name="android.software.input_methods" />
+    <feature name="android.software.webview" />
+    <feature name="android.software.print" />
+</permissions>

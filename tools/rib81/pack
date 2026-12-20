@@ -1,0 +1,80 @@
+#!/bin/bash
+# Pack the Android 8.1 built by rib81/build for the Pre 3: out/pre3/k81/payload.
+# If only the contents of a few files changed since the last payload, it stays
+# and they go to out/pre3/k81/patch, which is much faster to send. "pack full"
+# makes a new payload in any case.
+# Palm's and Qualcomm's files come from this phone and stay out of git.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=$PWD/out/pre3/k81
+mkdir -p "$out"
+docker run --rm -i --platform linux/amd64 --network none -v rib-a81:/a:ro -v "$PWD/out/pre3:/guest:ro" -v "$PWD/tools:/src:ro" -v "$out:/out" webos-android:a81 bash -euc 'full=$0
+p=/a/out/target/product/rib
+mkdir /t; cp -a $p/system /t/system; cd /t/system
+mkdir -p rib/root lib/egl lib/hw usr/idc usr/keylayout usr/keychars
+# Too large for this phone or without a use on it.
+while read -r d; do case $d in ""|"#"*) ;; *) rm -rf $d;; esac; done < /src/rib81/leave-out
+a=/guest/adreno
+cp $a/libgsl.so vendor/lib/
+cp $a/libsc-a2xx.so lib/  # opened by this path
+cp $a/lib{EGL,GLESv1_CM,GLESv2}_adreno200.so $a/eglsubAndroid.so lib/egl/  # the libraries know this path
+tar -xOf /guest/api19/files.tar $(tar -tf /guest/api19/files.tar | grep "lib/libstlport.so$") > vendor/lib/libstlport.so
+mkdir -p etc/firmware
+cp $a/yamato_p{m4,fp}.fw etc/firmware/
+fw=etc/firmware/ath6k/AR6003/hw2.1.1
+mkdir -p $fw
+cp /guest/stock/lib/firmware/ath6k/hw2.1.1/{athwlan,data.patch}.bin $fw/
+cp /guest/ath-ram.bin $fw/bdata.bin
+cp -R /guest/rib/{lib,touch,panel.xml} rib/
+# Only programs in bin may be started, see -android-fs-config.
+cp /guest/rib/ld bin/rib-ld
+cp /src/rib81/rib-setup.sh rib/
+printf "device.internal = 1\ntouch.deviceType = touchScreen\ntouch.orientationAware = 1\n" > usr/idc/Rib_Panel.idc
+cp /guest/rib-keypad.kl /guest/gpio-keys.kl usr/keylayout/
+cp /guest/rib-keypad.kcm usr/keychars/
+cp /a/frameworks/av/media/libstagefright/data/media_codecs_google_{audio,video}.xml vendor/etc/
+printf "<MediaCodecs>\n<Include href=\"media_codecs_google_audio.xml\"/>\n<Include href=\"media_codecs_google_video.xml\"/>\n</MediaCodecs>\n" > vendor/etc/media_codecs.xml
+mkdir -p vendor/etc/wifi
+cp /a/external/wpa_supplicant_8/wpa_supplicant/wpa_supplicant_template.conf vendor/etc/wifi/wpa_supplicant.conf
+cp -a $p/root/. rib/root/
+rm -rf rib/root/{system,dev,proc,sys}
+cp /src/rib81/init.rib.rc /src/rib81/ueventd.rib.rc /src/rib81/fstab.rib rib/root/
+# A failing service must not send the phone into a recovery it does not have.
+sed -i "/^ *critical$/d" rib/root/*.rc etc/init/*.rc vendor/etc/init/*.rc
+# Twice this much address space is needed in one piece.
+sed -i "s/^dalvik.vm.heapgrowthlimit=.*/dalvik.vm.heapgrowthlimit=64m/; s/^dalvik.vm.heapsize=.*/dalvik.vm.heapsize=128m/" build.prop
+grep -c "^dalvik.vm.heapsize=128m" build.prop
+# Built at different times, Android would warn about it at every start.
+fp=$(sed -n "s/^ro.build.fingerprint=//p" build.prop)
+sed -i "s|^ro.vendor.build.fingerprint=.*|ro.vendor.build.fingerprint=$fp|" vendor/build.prop
+grep -qxF "ro.vendor.build.fingerprint=$fp" vendor/build.prop
+chmod -R u+rwX,go+rX .
+PATH=/a/out/host/linux-x86/bin:$PATH; export LD_LIBRARY_PATH=/a/out/host/linux-x86/lib64
+squash() {
+    rm -f $2
+    mksquashfs $1 $2 -no-progress -comp gzip -no-exports -noappend -no-recovery -b 131072 \
+    -android-fs-config -mount-point system -product-out $p -context-file $p/obj/ETC/file_contexts.bin_intermediates/file_contexts.bin -disable-4k-align | tail -5
+}
+# kind, rights, path, then what is inside
+( cd /t/system
+  find . -type f -printf "f %m %p\n" | sort > /f1; cut -d" " -f3- /f1 | tr "\n" "\0" | xargs -0 sha256sum | cut -c1-64 | paste -d"|" /f1 -
+  find . ! -type f -printf "%y %m %p|%l\n" | sort ) > /new.list
+cut -d"|" -f1 /new.list > /new.names; grep -v "^f" /new.list > /new.rest || true
+if [ "$full" != full ] && [ -s /out/payload ] && [ -s /out/base.list ] &&
+   cut -d"|" -f1 /out/base.list | cmp -s - /new.names && grep -v "^f" /out/base.list | cmp -s - /new.rest; then
+    comm -13 <(sort /out/base.list) <(sort /new.list) | cut -d"|" -f1 | cut -d" " -f3- > /changed
+    mkdir /p; tar -C /t/system -cf - --no-recursion -T /changed | tar -C /p -xpf -
+    if [ $(du -sm /p | cut -f1) -lt 60 ]; then
+        rm -f /out/patch
+        [ ! -s /changed ] || squash /p /out/patch
+        echo "only changed files: $(wc -l < /changed)"; head -40 /changed
+        exit 0
+    fi
+fi
+echo "new payload"
+rm -f /out/patch /out/base.list
+squash /t/system /out/payload
+cp /new.list /out/base.list
+du -sh /t/system; du -sk /t/system/* | sort -n | tail -12
+' "${1:-}"
+ls -l "$out"/pa*

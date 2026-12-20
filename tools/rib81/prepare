@@ -1,0 +1,59 @@
+#!/bin/bash
+# Put the description of the Pre 3 and the sources of its drivers into the
+# Android tree in the volume rib-a81 as device/palm/rib.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+g=out/a81/device
+rm -rf "$g"; mkdir -p out/a81; cp -R tools/rib81/device "$g"
+s=sources/qcom-display/libgralloc d=$g/gralloc/src i=$g/gralloc/include
+mkdir -p "$d" "$i/linux" "$i/sys"
+cp $s/*.h $s/{mapper,gralloc,alloc_controller,pmemalloc,pmem_bestfit_alloc}.cpp sources/qcom-display/libgenlock/genlock.{cpp,h} "$d"
+for h in genlock msm_mdp android_pmem msm_rotator; do git -C sources/semc-kernel show "HEAD:include/linux/$h.h" > "$i/linux/$h.h"; done
+# The same changes as in tools/rib-gfx for Android 4.4.
+sed "/numFramebuffers/d;s/float fps  = info.reserved\[4\];/float fps  = info.reserved[4] ? info.reserved[4] : 60;/" $s/framebuffer.cpp > "$d/framebuffer.cpp"
+sed "/^ *allocSize  /d" $s/gpu.cpp > "$d/gpu.cpp"
+sed "s/|MAP_LOCKED//" $s/ashmemalloc.cpp > "$d/ashmemalloc.cpp"
+! grep -q MAP_LOCKED "$d/ashmemalloc.cpp"
+# Android 8 registers a copy of the handle even in the process that made it. The
+# copy needs a mapping of its own, only the screen memory keeps the one it has.
+sed "/^int gralloc_register_buffer/,/^}/{
+s/^    if (hnd->pid != getpid()) {\$/    const bool own = hnd->pid == getpid(); if (own) hnd->pid = 0; {/
+s/^        hnd->base = 0;\$/        if (!own || !(hnd->flags \& private_handle_t::PRIV_FLAGS_FRAMEBUFFER)) hnd->base = 0;/
+}" $s/mapper.cpp > "$d/mapper.cpp"
+test "$(grep -c "if (own)\|(!own ||" "$d/mapper.cpp")" = 2
+cat > "$i/comptype.h" <<'H'
+namespace qdutils {
+enum { COMPOSITION_TYPE_GPU = 0, COMPOSITION_TYPE_MDP = 1 };
+struct QCCompositionType {
+    static QCCompositionType &getInstance() { static QCCompositionType t; return t; }
+    int getCompositionType() { return COMPOSITION_TYPE_GPU; }
+};
+}
+H
+# Android's own copy describes a newer version of the same driver.
+printf '#include "../../src/ion_msm.h"\n' > "$i/linux/ion.h"
+printf "#define CALC_FPS() ((void)0)\n#define CALC_INIT() ((void)0)\n" > "$i/profiler.h"
+cp tools/rib-gfx-compat.cpp "$g/gralloc/"
+cp tools/rib-audio.c "$g/audio/"; cp tools/rib-lights.c "$g/lights/"
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$g" -cf - . | docker run --rm -i --network none -v rib-a81:/a webos-android:a81-sync bash -ec '
+mkdir -p /a/device/palm/rib /tmp/n; tar -C /tmp/n -xf -
+# Keep the time of unchanged files, so only real changes are built again.
+rsync -rc --delete /tmp/n/ /a/device/palm/rib/
+# The Intel emulation of the Mac ignores MAP_32BIT, but the compiler for the
+# phone needs memory below 4 GB. Let it search there as it does on ARM.
+m=/a/art/runtime/mem_map.h
+grep -q "rib: search" $m || sed -i "s/^#if defined(__LP64__) && (defined(__aarch64__) ||/\/\/ rib: search for low memory on Intel too\n#if defined(__LP64__) \&\& (defined(__x86_64__) || defined(__aarch64__) ||/" $m
+grep -q "(defined(__x86_64__) ||" $m
+# The switch for old graphics libraries only helps apps made for exactly this
+# Android. Let all apps use those of the system, but not bring their own.
+l=/a/bionic/linker/linker.cpp
+grep -q "rib: part of the system" $l || sed -i "s/^    if (get_application_target_sdk_version() != __ANDROID_API__\$/    if (strncmp(get_realpath(), \"\/system\/\", 8) != 0  \/\/ rib: part of the system\n        \&\& get_application_target_sdk_version() != __ANDROID_API__/" $l
+grep -q "rib: part of the system" $l
+# Nor should every app show a warning about them.
+grep -q "rib: no warning" $l || sed -i "s/^    add_dlwarning(get_realpath(), \"text relocations\");\$/    if (strncmp(get_realpath(), \"\/system\/\", 8) != 0)  \/\/ rib: no warning\n      add_dlwarning(get_realpath(), \"text relocations\");/" $l
+grep -q "rib: no warning" $l
+# Android 8 adds fine noise to gradients. The Adreno 205 cannot calculate it and
+# fills them with coloured dots.
+h=/a/frameworks/base/libs/hwui/ProgramCache.cpp
+sed -i "/shader.append(gFS_Main_AddDither);/s/^\( *\).*shader/\1if ((false)) shader/" $h
+grep -q "if ((false)) shader.append(gFS_Main_AddDither);" $h'

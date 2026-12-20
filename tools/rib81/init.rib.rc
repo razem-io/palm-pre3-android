@@ -1,0 +1,61 @@
+# Android 8.1 on the Pre 3. /system, /data and /cache are mounted already.
+on early-init
+    mount debugfs debugfs /sys/kernel/debug mode=0755
+
+on init
+    symlink /data/tombstones /tombstones
+
+on fs
+    # What mount_all would say about storage without encryption.
+    setprop ro.crypto.state unencrypted
+    trigger nonencrypted
+
+on post-fs-data
+    mkdir /data/misc/wifi 0770 wifi wifi
+    mkdir /data/misc/wifi/sockets 0770 wifi wifi
+    mkdir /data/misc/dhcp 0770 dhcp dhcp
+    mkdir /data/system 0775 system system
+    copy /wifi.conf /data/misc/wifi/wpa_supplicant.conf
+    chown wifi wifi /data/misc/wifi/wpa_supplicant.conf
+    chmod 0660 /data/misc/wifi/wpa_supplicant.conf
+    # Sound runs, but the speaker stays off until this file is gone.
+    write /data/rib-mute 1
+    # Compressed memory as a second, slower half.
+    write /sys/block/zram0/disksize 201326592
+    exec - root root -- /system/bin/mkswap /dev/block/zram0
+    exec - root root -- /system/bin/swapon /dev/block/zram0
+    write /proc/sys/vm/swappiness 80
+    write /proc/sys/vm/page-cluster 0
+
+on boot
+    # The host wants to talk to the phone. "nap" lets go of this lock.
+    write /sys/power/wake_lock rib-test
+    write /sys/kernel/rib_wifi 1
+    chown system system /sys/class/leds/lcd/brightness
+    chown system system /sys/class/leds/keypad/brightness
+
+on property:sys.boot_completed=1
+    write /data/pre3-ready 1
+    write /data/rib-started 1
+    start ribsetup
+
+service ribsetup /system/bin/sh /system/rib/rib-setup.sh
+    disabled
+    oneshot
+    seclabel u:r:su:s0
+
+service riblog /system/bin/logcat -v threadtime -b all -f /data/rib-log
+    class core
+    seclabel u:r:su:s0
+
+service ribtouch /system/bin/rib-ld --library-path /system/rib/lib /system/rib/touch
+    class main
+    setenv TP_CONFIG /system/rib/panel.xml
+    seclabel u:r:su:s0
+
+service wpa_supplicant /system/vendor/bin/hw/wpa_supplicant -iwlan0 -Dnl80211 -c/data/misc/wifi/wpa_supplicant.conf -O/data/misc/wifi/sockets -g@android:wpa_wlan0
+    interface android.hardware.wifi.supplicant@1.0::ISupplicant default
+    socket wpa_wlan0 dgram 660 wifi wifi
+    class main
+    disabled
+    oneshot

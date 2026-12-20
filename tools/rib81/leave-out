@@ -1,0 +1,7 @@
+# What the Pre 3 does not need: its first start has no wizard, updates come
+# from the Mac, and there is no camera driver.
+priv-app/LineageSetupWizard
+priv-app/Updater
+priv-app/Camera2
+app/Exchange2
+app/Email

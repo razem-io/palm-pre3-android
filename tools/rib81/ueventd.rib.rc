@@ -1,0 +1,5 @@
+/dev/kgsl-3d0             0666   root       root
+/dev/genlock              0666   root       root
+/dev/msm_rotator          0666   root       graphics
+/dev/snd/*                0660   system     audio
+/dev/uinput               0660   system     input

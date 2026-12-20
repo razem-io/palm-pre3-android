@@ -1,0 +1,46 @@
+DEVICE_PACKAGE_OVERLAYS += device/palm/rib/overlay
+PRODUCT_AAPT_CONFIG := normal
+PRODUCT_AAPT_PREF_CONFIG := hdpi
+TARGET_SCREEN_WIDTH := 480
+TARGET_SCREEN_HEIGHT := 800
+
+PRODUCT_PACKAGES += \
+    android.hardware.audio@2.0-impl \
+    android.hardware.audio.effect@2.0-impl \
+    android.hardware.graphics.allocator@2.0-impl \
+    android.hardware.graphics.composer@2.1-impl \
+    android.hardware.graphics.mapper@2.0-impl \
+    android.hardware.keymaster@3.0-impl \
+    android.hardware.light@2.0-impl \
+    android.hardware.configstore@1.0-service \
+    audio.primary.rib \
+    gralloc.rib \
+    hwcomposer.rib \
+    lights.rib \
+    libgenlock \
+    LatinIME \
+    wpa_supplicant \
+    wpa_supplicant.conf \
+    wificond
+
+PRODUCT_COPY_FILES += \
+    device/palm/rib/audio_policy.conf:system/etc/audio_policy.conf \
+    device/palm/rib/handheld.xml:system/etc/permissions/handheld.xml \
+    frameworks/native/data/etc/android.hardware.wifi.xml:system/etc/permissions/android.hardware.wifi.xml \
+    frameworks/native/data/etc/android.hardware.touchscreen.multitouch.distinct.xml:system/etc/permissions/android.hardware.touchscreen.multitouch.distinct.xml
+
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.opengles.version=131072 \
+    ro.sf.lcd_density=240 \
+    wifi.interface=wlan0 \
+    ro.radio.noril=yes \
+    qemu.hw.mainkeys=0 \
+    persist.sys.timezone=Europe/Berlin \
+    dalvik.vm.heapstartsize=5m \
+    dalvik.vm.heapgrowthlimit=64m \
+    dalvik.vm.heapsize=128m \
+    dalvik.vm.heaptargetutilization=0.75 \
+    dalvik.vm.heapminfree=512k \
+    dalvik.vm.heapmaxfree=2m \
+    debug.sf.nobootanimation=1 \
+    persist.sys.sdcardfs=force_off

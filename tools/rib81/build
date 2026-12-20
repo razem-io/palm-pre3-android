@@ -1,0 +1,15 @@
+#!/bin/bash
+# Build Android 8.1 for the Pre 3 in the volume rib-a81. Arguments are targets
+# for make, the default is the whole system.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+docker image inspect webos-android:a81 >/dev/null
+[ "$*" = "" -o "$*" = -k ] && set -- "$@" systemimage mksquashfs
+tools/rib81/prepare
+docker run --rm -i --platform linux/amd64 --network none --init -v rib-a81:/a webos-android:a81 bash -c '
+set -o pipefail
+export LC_ALL=C.UTF-8 HOME=/a/home ANDROID_JACK_VM_ARGS="-Xmx4g" USE_CCACHE=0
+cd /a; git config --global --add safe.directory "*"
+. build/envsetup.sh >/dev/null 2>&1
+lunch lineage_rib-userdebug || exit 1
+make -j"$0" "$@"' "${RIB_JOBS:-16}" "$@"
