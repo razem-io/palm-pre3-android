@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Print a file of kgsl-trace as text: every packet with register names.
+Usage: read-trace FILE"""
+import re, struct, sys
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+regs = Path(__file__).resolve().parents[2] / 'sources/mesa/src/freedreno/registers/adreno'
+tag = lambda e: e.tag.split('}')[-1]
+names, ops = {}, {}
+for e in ET.parse(regs / 'a2xx.xml').iter():
+    if tag(e) in ('reg32', 'array') and 'offset' in e.attrib:
+        names[int(e.get('offset'), 0)] = e.get('name') or ''
+for e in ET.parse(regs / 'adreno_pm4.xml').iter():
+    if tag(e) == 'enum' and e.get('name') == 'adreno_pm4_type3_packets':
+        for v in e:
+            if tag(v) == 'value' and v.get('varset') is None or 'A2XX' in (v.get('variants') or 'A2XX'):
+                if v.get('value'):
+                    ops.setdefault(int(v.get('value'), 0), v.get('name'))
+
+data = Path(sys.argv[1]).read_bytes()
+n, = struct.unpack_from('<I', data)
+ibs = [struct.unpack_from('<4I', data, 4 + 16 * i) for i in range(n)]
+memory, at = [], 4 + 16 * n
+while at < len(data):
+    gpu, size = struct.unpack_from('<2I', data, at)
+    memory.append((gpu, data[at + 8:at + 8 + size]))
+    at += 8 + size
+
+def read(gpu, words):
+    for base, d in memory:
+        if base <= gpu and gpu + 4 * words <= base + len(d):
+            return struct.unpack_from(f'<{words}I', d, gpu - base)
+
+name = lambda r: names.get(r, f'{r:04x}')
+
+def show(gpu, words, depth):
+    pad = '  ' * depth
+    d = read(gpu, words)
+    if d is None:
+        print(f'{pad}{gpu:08x} is not in the file')
+        return
+    i = 0
+    while i < words:
+        h = d[i]
+        count = (h >> 16 & 0x3fff) + 1
+        p = d[i + 1:i + 1 + count]
+        if h >> 30 == 0:
+            one = h >> 15 & 1
+            for k, v in enumerate(p):
+                print(f'{pad}reg {name((h & 0x7fff) + (0 if one else k))} = {v:08x}')
+        elif h >> 30 == 3:
+            op = ops.get(h >> 8 & 0x7f, f'op{h >> 8 & 0x7f:02x}')
+            if op == 'CP_SET_CONSTANT' and p[0] >> 16 == 4:
+                for k, v in enumerate(p[1:]):
+                    print(f'{pad}ctx {name(0x2000 + (p[0] & 0xffff) + k)} = {v:08x}')
+            else:
+                print(pad + op, ' '.join(f'{v:08x}' for v in p))
+            if op.startswith('CP_INDIRECT_BUFFER'):
+                show(p[0], p[1], depth + 1)
+        elif h >> 30 == 2:
+            count = 0
+        else:
+            print(f'{pad}? {h:08x}')
+            count = 0
+        i += 1 + count
+
+for gpu, _, words, _ in ibs:
+    print(f'== {gpu:08x} {words}')
+    show(gpu, words, 0)

@@ -3,7 +3,10 @@
  * the time. Runs with Mesa and with the Adreno files of the phone, so that
  * both can be compared.
  *
- * gles-test DIRECTORY [FRAMES]
+ * gles-test DIRECTORY [FRAMES [REPEATS]]
+ *
+ * With REPEATS every picture is drawn that often and compared with the first
+ * one, as all of them have to be the same.
  */
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -30,7 +33,7 @@ static void crash(int n)
 #define H 800
 
 static const char *dir;
-static int frames = 60;
+static int frames = 60, repeats;
 static int errors;
 
 static double now(void)
@@ -75,16 +78,10 @@ static GLuint program(const char *vs, const char *fs)
     return p;
 }
 
-static void save(const char *name)
+static void store(const char *name, const unsigned char *px)
 {
-    static unsigned char px[W * H * 4];
     char path[300];
-    unsigned sum = 0;
     FILE *f;
-    memset(px, 0x55, sizeof px);
-    glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px);
-    for (int i = 0; i < W * H * 4; i++)
-        sum = sum * 31 + px[i];
     snprintf(path, sizeof path, "%s/%s.ppm", dir, name);
     f = fopen(path, "wb");
     if (f) {
@@ -94,6 +91,17 @@ static void save(const char *name)
                 fwrite(px + (y * W + x) * 4, 3, 1, f);
         fclose(f);
     }
+}
+
+static void save(const char *name)
+{
+    static unsigned char px[W * H * 4];
+    unsigned sum = 0;
+    memset(px, 0x55, sizeof px);
+    glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    for (int i = 0; i < W * H * 4; i++)
+        sum = sum * 31 + px[i];
+    store(name, px);
     printf("%-9s sum %08x error %x\n", name, sum, glGetError());
     fflush(stdout);
 }
@@ -190,6 +198,123 @@ static void mesh(int i)
     glDisable(GL_DEPTH_TEST);
 }
 
+/* Like a list of Android: backgrounds from one small buffer and text, whose
+ * squares share a list of indices, all in front of each other. */
+static GLint rect;
+static GLuint flat;
+static void list(int i)
+{
+    enum { MOST = 40 };
+    static GLuint unit, order;
+    static GLfloat v[MOST * 4 * 4];
+    if (!unit) {
+        static const GLfloat u[] = {0, 0, 1, 0, 0, 1, 1, 1};
+        GLushort e[MOST * 6];
+        for (int k = 0; k < MOST; k++) {
+            static const int o[] = {0, 1, 2, 2, 1, 3};
+            for (int n = 0; n < 6; n++)
+                e[k * 6 + n] = k * 4 + o[n];
+        }
+        glGenBuffers(1, &unit);
+        glBindBuffer(GL_ARRAY_BUFFER, unit);
+        glBufferData(GL_ARRAY_BUFFER, sizeof u, u, GL_STATIC_DRAW);
+        glGenBuffers(1, &order);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, order);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof e, e, GL_STATIC_DRAW);
+    }
+    glClearColor(0.9, 0.9, 0.9, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glEnableVertexAttribArray(0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, order);
+    for (int row = 0; row < 24; row++) {
+        float y = 0.95f - row * 0.08f;
+        glUseProgram(flat);
+        glDisableVertexAttribArray(1);
+        glBindBuffer(GL_ARRAY_BUFFER, unit);
+        glVertexAttribPointer(0, 2, GL_FLOAT, 0, 0, 0);
+        glUniform4f(rect, -0.95f, y, 1.9f - row * 0.03f, -0.07f);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+        int n = 1 + (row * 17) % MOST;
+        for (int k = 0; k < n; k++)
+            for (int c = 0; c < 4; c++) {
+                GLfloat *p = v + (k * 4 + c) * 4;
+                p[0] = -0.9f + (k + (c & 1) * 0.8f) * 0.045f;
+                p[1] = y - 0.01f - (c >> 1) * 0.05f;
+                p[2] = ((k & 7) + (c & 1)) / 8.0f, p[3] = ((row & 7) + (c >> 1)) / 8.0f;
+            }
+        glUseProgram(tex);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(0, 2, GL_FLOAT, 0, 16, v);
+        glVertexAttribPointer(1, 2, GL_FLOAT, 0, 16, v + 2);
+        glDrawElements(GL_TRIANGLES, n * 6, GL_UNSIGNED_SHORT, 0);
+    }
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+}
+
+/* Android puts its windows together from fans of four, */
+static void fan(float x0, float y0, float x1, float y1)
+{
+    static GLfloat v[16];
+    GLfloat n[16] = {x0, y0, 0, 0, x0, y1, 0, 1, x1, y1, 1, 1, x1, y0, 1, 0};
+    memcpy(v, n, sizeof v);
+    glVertexAttribPointer(0, 2, GL_FLOAT, 0, 16, v);
+    glVertexAttribPointer(1, 2, GL_FLOAT, 0, 16, v + 2);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+}
+
+static void fans(int i)
+{
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(tex);
+    fan(-1, 1, 1, -1);
+    fan(-1, 1, 1, 0.9);
+    fan(-0.5, 0.5, 0.7, -0.3);
+    fan(-1, -0.8, 1, -1);
+}
+
+/* and some of them are much larger than the screen. */
+static void large(int i)
+{
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(tex);
+    quad(-1.7, -1.4, 2.6, 1.3);
+    quad(-9, -0.2, 9, 0.1);
+    quad(0.2, -12, 0.4, 14);
+}
+
+static void repeat(const char *name, void (*draw)(int))
+{
+    static unsigned first[W * H], px[W * H];
+    int bad = 0;
+    for (int n = 0; n <= repeats; n++) {
+        int count = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+        draw(0);
+        glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, n ? px : first);
+        for (int i = 0; n && i < W * H; i++)
+            if (px[i] != first[i]) {
+                int x = i % W, y = H - 1 - i / W;
+                count++;
+                x0 = x < x0 ? x : x0, x1 = x > x1 ? x : x1;
+                y0 = y < y0 ? y : y0, y1 = y > y1 ? y : y1;
+            }
+        if (count && !bad) {
+            char other[40];
+            snprintf(other, sizeof other, "%s-other", name);
+            store(other, (unsigned char *)px);
+        }
+        if (count && ++bad <= 4)
+            printf("%-9s %d: %d pixels in %d,%d-%d,%d\n", name, n, count, x0, y0, x1, y1);
+    }
+    printf("%-9s %d of %d differ\n", name, bad, repeats);
+    fflush(stdout);
+}
+
 static void run(const char *name, void (*draw)(int))
 {
     double t;
@@ -204,6 +329,8 @@ static void run(const char *name, void (*draw)(int))
     }
     if (frames)
         printf("%-9s %.1f ms per picture\n", name, (now() - t) / frames);
+    if (repeats)
+        repeat(name, draw);
 }
 
 int main(int argc, char **argv)
@@ -227,6 +354,8 @@ int main(int argc, char **argv)
     dir = argc > 1 ? argv[1] : ".";
     if (argc > 2)
         frames = atoi(argv[2]);
+    if (argc > 3)
+        repeats = atoi(argv[3]);
     if (!eglInitialize(d, &major, &minor)) {
         printf("eglInitialize %x\n", eglGetError());
         return 1;
@@ -259,6 +388,10 @@ int main(int argc, char **argv)
                    "void main() { gl_Position = m * pos; c = extra; }",
                    "precision mediump float; varying vec4 c;"
                    "void main() { gl_FragColor = c; }");
+    flat = program("attribute vec4 pos; uniform vec4 r;"
+                   "void main() { gl_Position = vec4(pos.xy * r.zw + r.xy, 0, 1); }",
+                   "void main() { gl_FragColor = vec4(1, 1, 0.8, 1); }");
+    rect = glGetUniformLocation(flat, "r");
     mvp = glGetUniformLocation(cube, "m");
 
     static unsigned char px[256 * 256 * 4];
@@ -279,6 +412,9 @@ int main(int argc, char **argv)
     run("triangle", triangle);
     run("layers", layers);
     run("mesh", mesh);
+    run("list", list);
+    run("fans", fans);
+    run("large", large);
 
     eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglTerminate(d);
