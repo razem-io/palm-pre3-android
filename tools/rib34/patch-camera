@@ -1,0 +1,14 @@
+#!/bin/bash
+# Inside the 3.4 tree: front camera of the Pre 3 (see rib_camera.c).
+set -euo pipefail
+d=arch/arm/mach-msm
+cmp -s /rib34/rib_camera.c $d/rib_camera.c || cp /rib34/rib_camera.c $d/
+# The settings of the sensor are in Palm's driver.
+sed -n '/^struct reg_addr_val_pair_struct ov7739_init_settings_array/,/^};/p' /out/palm/ov7739.c | sed '1s/^/static const /' > /rib_camera_regs.h
+[ "$(grep -c '{0x' /rib_camera_regs.h)" -gt 100 ]
+cmp -s /rib_camera_regs.h $d/rib_camera_regs.h || cp /rib_camera_regs.h $d/
+grep -q rib_camera $d/Makefile || echo 'obj-$(CONFIG_MACH_RIB) += rib_camera.o' >> $d/Makefile
+# Both supplies have another voltage here than in Qualcomm's own phone.
+sed -i -E 's/(PCOM_VREG_LDO\(ldo11, 21, NULL,  2600000,  )2600000/\12850000/; s/(PCOM_VREG_LDO\(ldo13, 15, NULL,  )2900000/\11800000/' $d/board-msm7x30-regulator.c
+grep -q 'ldo11, 21, NULL,  2600000,  2850000' $d/board-msm7x30-regulator.c
+grep -q 'ldo13, 15, NULL,  1800000,  3050000' $d/board-msm7x30-regulator.c
