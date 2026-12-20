@@ -17,3 +17,7 @@ grep -q SND_SOC_RIB sound/soc/Kconfig || perl -0pi -e 's/\nsource "sound\/soc\/c
 grep -q SND_SOC_RIB sound/soc/Makefile || echo 'obj-$(CONFIG_SND_SOC_RIB)	+= rib/' >> sound/soc/Makefile
 # It cuts the names of clocks, and those for sound are longer than 15 letters.
 grep -q "MAX_CON_ID	32" drivers/clk/clkdev.c || perl -0pi -e 's/#define MAX_CON_ID\s+16/#define MAX_CON_ID	32/ == 1 or die "clock names"' drivers/clk/clkdev.c
+# This early chip gets its clocks switched late. Turning one off outside of the
+# end of a stream left that for the next end, which then stopped a clock in use
+# again: the microphone was silent until the next sleep.
+grep -q "aif1clk_disable = 0; /\* rib" sound/soc/codecs/wm8994.c || perl -0pi -e 's/(\t\twm8994->aif([12])clk_enable = 1;\n)(\t\tbreak;\n\tcase SND_SOC_DAPM_POST_PMD:\n)(\t\twm8994->aif\2clk_disable = 1;\n)/$1\t\twm8994->aif$2clk_disable = 0; \/* rib *\/\n$3\t\twm8994->aif$2clk_enable = 0;\n$4/g == 2 or die "late clocks"' sound/soc/codecs/wm8994.c
