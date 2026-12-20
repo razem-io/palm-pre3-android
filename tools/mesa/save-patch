@@ -1,0 +1,7 @@
+#!/bin/bash
+# Write the changes in sources/mesa to kgsl.patch.
+set -euo pipefail
+cd "$(dirname "$0")/../../sources/mesa"
+git add -N src/freedreno/drm/kgsl
+git diff HEAD -- src meson.build meson.options >../../tools/mesa/kgsl.patch
+git diff --stat HEAD -- src meson.build meson.options

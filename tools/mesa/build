@@ -1,0 +1,49 @@
+#!/bin/bash
+# Build the free graphics driver with the C library of Debian for tests that
+# run beside Android. The result is out/pre3/mesa.
+#
+# The sources are the tag mesa-26.3.2 of https://gitlab.freedesktop.org/mesa/mesa.git
+# in sources/mesa. kgsl.patch adds the kernel interface of the Pre 3.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+if git -C sources/mesa diff --quiet HEAD; then git -C sources/mesa apply "$PWD/tools/mesa/kgsl.patch"; fi
+docker build -q -t webos-android:mesa - <Dockerfile.mesa >/dev/null
+mkdir -p out/pre3/mesa
+docker run --network none --rm -v "$PWD/sources/mesa:/m:ro" -v "$PWD/tools/mesa:/t:ro" \
+    -v "$PWD/out/pre3/mesa:/out" -v rib-mesa:/b webos-android:mesa bash -ec '
+export CCACHE_DIR=/b/ccache
+tr "\"" "\047" >/b/cross <<C
+[binaries]
+c = ["ccache", "arm-linux-gnueabihf-gcc"]
+cpp = ["ccache", "arm-linux-gnueabihf-g++"]
+ar = "arm-linux-gnueabihf-ar"
+strip = "arm-linux-gnueabihf-strip"
+pkg-config = "pkg-config"
+[properties]
+pkg_config_libdir = "/usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig"
+[built-in options]
+c_args = ["-mcpu=cortex-a8", "-mfpu=neon"]
+cpp_args = ["-mcpu=cortex-a8", "-mfpu=neon"]
+[host_machine]
+system = "linux"
+cpu_family = "arm"
+cpu = "armv7"
+endian = "little"
+C
+test -e /b/glibc/build.ninja || meson setup --wrap-mode=nofallback /b/glibc /m --cross-file /b/cross --prefix=/usr \
+    -Dbuildtype=release -Db_ndebug=${NDEBUG:-false} -Dplatforms= -Dgallium-drivers=freedreno -Dvulkan-drivers= \
+    -Dfreedreno-kmds=msm,kgsl -Dglx=disabled -Dgbm=disabled -Degl=enabled -Dgles1=enabled -Dgles2=enabled \
+    -Dopengl=true -Dglvnd=disabled -Dllvm=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled \
+    -Dzstd=disabled -Dshader-cache=disabled -Dtools= -Dbuild-tests=false -Dvideo-codecs= >/b/setup.log || { tail -40 /b/setup.log; exit 1; }
+ninja -C /b/glibc >/b/build.log || { grep -A12 -E "error:|FAILED|undefined" /b/build.log | head -60; exit 1; }
+arm-linux-gnueabihf-gcc -O2 -I/m/include -funwind-tables -rdynamic -o /out/gles-test /t/gles-test.c -L/b/glibc/src/egl -L/b/glibc/src/mesa/glapi/es2api -lEGL -lGLESv2 -lm -Wl,--allow-shlib-undefined
+rm -rf /b/inst; DESTDIR=/b/inst meson install -C /b/glibc --no-rebuild >/dev/null
+rm -rf /out/lib; mkdir -p /out/lib
+cp -L /b/inst/usr/lib/lib{EGL,GLESv2,GLESv1_CM}.so.? /b/inst/usr/lib/libgallium*.so /out/lib/
+l=/usr/arm-linux-gnueabihf/lib
+for f in ld-linux-armhf.so.3 libc.so.6 libm.so.6 libgcc_s.so.1 libstdc++.so.6 libpthread.so.0 libdl.so.2; do cp -L $l/$f /out/lib/; done
+for f in libdrm.so.2 libexpat.so.1 libz.so.1; do cp -L /usr/lib/arm-linux-gnueabihf/$f /out/lib/; done
+arm-linux-gnueabihf-strip /out/lib/libgallium*.so
+arm-linux-gnueabihf-readelf -d /out/lib/*.so* | grep NEEDED | sort | uniq -c
+ls -l /out/lib
+'

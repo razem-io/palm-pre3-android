@@ -1,0 +1,791 @@
+diff --git a/src/egl/drivers/dri2/platform_surfaceless.c b/src/egl/drivers/dri2/platform_surfaceless.c
+index 16b4e3d6033..efb430054b0 100644
+--- a/src/egl/drivers/dri2/platform_surfaceless.c
++++ b/src/egl/drivers/dri2/platform_surfaceless.c
+@@ -339,6 +339,32 @@ surfaceless_probe_device(_EGLDisplay *disp, bool swrast, bool zink)
+    return true;
+ }
+ 
++/* The older Qualcomm driver is not a DRM driver and so not in the list. */
++static bool
++surfaceless_probe_device_kgsl(_EGLDisplay *disp)
++{
++   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
++
++   dri2_dpy->fd_render_gpu = loader_open_device("/dev/kgsl-3d0");
++   if (dri2_dpy->fd_render_gpu < 0)
++      return false;
++
++   dri2_dpy->fd_display_gpu = dri2_dpy->fd_render_gpu;
++   dri2_dpy->driver_name = loader_get_driver_for_fd(dri2_dpy->fd_render_gpu);
++   disp->Device = _eglFindDevice(dri2_dpy->fd_render_gpu, true);
++   dri2_dpy->loader_funcs = &image_loader_funcs;
++
++   if (dri2_dpy->driver_name && dri2_create_screen(disp))
++      return true;
++
++   _eglLog(_EGL_WARNING, "DRI2: failed to create a KGSL screen");
++   free(dri2_dpy->driver_name);
++   dri2_dpy->driver_name = NULL;
++   close(dri2_dpy->fd_render_gpu);
++   dri2_dpy->fd_render_gpu = dri2_dpy->fd_display_gpu = -1;
++   return false;
++}
++
+ static bool
+ surfaceless_probe_device_sw(_EGLDisplay *disp)
+ {
+@@ -389,6 +415,8 @@ dri2_initialize_surfaceless(_EGLDisplay *disp)
+     */
+    driver_loaded = surfaceless_probe_device(disp, disp->Options.ForceSoftware,
+                                             disp->Options.Zink);
++   if (!driver_loaded && !disp->Options.ForceSoftware)
++      driver_loaded = surfaceless_probe_device_kgsl(disp);
+    if (!driver_loaded && disp->Options.ForceSoftware) {
+       _eglLog(_EGL_DEBUG, "Falling back to surfaceless swrast without DRM.");
+       driver_loaded = surfaceless_probe_device_sw(disp);
+diff --git a/src/freedreno/drm/freedreno_device.c b/src/freedreno/drm/freedreno_device.c
+index 6c64e64171a..e7e1c66ed8e 100644
+--- a/src/freedreno/drm/freedreno_device.c
++++ b/src/freedreno/drm/freedreno_device.c
+@@ -24,6 +24,10 @@ struct fd_device *msm_device_new(int fd, drmVersionPtr version);
+ struct fd_device *virtio_device_new(int fd, drmVersionPtr version);
+ #endif
+ 
++#if HAVE_FREEDRENO_KGSL
++struct fd_device *kgsl_device_new(int fd);
++#endif
++
+ uint64_t os_page_size = 4096;
+ 
+ struct fd_device *
+@@ -35,6 +39,18 @@ fd_device_new(int fd)
+ 
+    os_get_page_size(&os_page_size);
+ 
++#if HAVE_FREEDRENO_KGSL
++   char path[32] = "", link[32];
++   snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
++   if (readlink(link, path, sizeof(path) - 1) > 0 &&
++       !strcmp(path, "/dev/kgsl-3d0")) {
++      DEBUG_MSG("kgsl device");
++      version = NULL;
++      dev = kgsl_device_new(fd);
++      goto out;
++   }
++#endif
++
+    /* figure out if we are kgsl or msm drm driver: */
+    version = drmGetVersion(fd);
+    if (!version) {
+@@ -65,11 +81,6 @@ fd_device_new(int fd)
+        * extra guest<->host round trips associated with pipe creation:
+        */
+       use_heap = true;
+-#endif
+-#if HAVE_FREEDRENO_KGSL
+-   } else if (!strcmp(version->name, "kgsl")) {
+-      DEBUG_MSG("kgsl DRM device");
+-      dev = kgsl_device_new(fd);
+ #endif
+    }
+ 
+@@ -79,7 +90,8 @@ fd_device_new(int fd)
+    }
+ 
+ out:
+-   drmFreeVersion(version);
++   if (version)
++      drmFreeVersion(version);
+ 
+    if (!dev)
+       return NULL;
+diff --git a/src/freedreno/drm/kgsl/kgsl_bo.c b/src/freedreno/drm/kgsl/kgsl_bo.c
+new file mode 100644
+index 00000000000..cbd4b19173b
+--- /dev/null
++++ b/src/freedreno/drm/kgsl/kgsl_bo.c
+@@ -0,0 +1,141 @@
++/*
++ * SPDX-License-Identifier: MIT
++ */
++
++#include <errno.h>
++
++#include "util/u_math.h"
++
++#include "kgsl_priv.h"
++
++static int
++kgsl_bo_offset(struct fd_bo *bo, uint64_t *offset)
++{
++   *offset = (uint64_t)bo->handle << 12;
++   return 0;
++}
++
++static int
++kgsl_bo_cpu_prep(struct fd_bo *bo, struct fd_pipe *pipe, uint32_t op)
++{
++   /* The fences of this process have been waited for already. */
++   return 0;
++}
++
++static int
++kgsl_bo_madvise(struct fd_bo *bo, int willneed)
++{
++   return willneed;
++}
++
++static uint64_t
++kgsl_bo_iova(struct fd_bo *bo)
++{
++   return bo->iova;
++}
++
++static void
++kgsl_bo_set_name(struct fd_bo *bo, const char *fmt, va_list ap)
++{
++}
++
++static int
++kgsl_bo_dmabuf(struct fd_bo *bo)
++{
++   return -ENOSYS;
++}
++
++static const struct fd_bo_funcs funcs = {
++   .offset = kgsl_bo_offset,
++   .map = fd_bo_map_os_mmap,
++   .cpu_prep = kgsl_bo_cpu_prep,
++   .madvise = kgsl_bo_madvise,
++   .iova = kgsl_bo_iova,
++   .set_name = kgsl_bo_set_name,
++   .dmabuf = kgsl_bo_dmabuf,
++   .destroy = fd_bo_fini_common,
++};
++
++static struct fd_bo *
++bo_init(struct fd_device *dev, uint32_t size, uint32_t handle, uint32_t iova)
++{
++   struct kgsl_bo *kgsl_bo = calloc(1, sizeof(*kgsl_bo));
++   if (!kgsl_bo)
++      return NULL;
++
++   struct fd_bo *bo = &kgsl_bo->base;
++   bo->size = size;
++   bo->handle = handle;
++   bo->iova = iova;
++   bo->funcs = &funcs;
++
++   fd_bo_init_common(bo, dev);
++
++   return bo;
++}
++
++struct fd_bo *
++kgsl_bo_new(struct fd_device *dev, uint32_t size, uint32_t flags)
++{
++   struct kgsl_gpumem_alloc_id req = {
++      .size = align(size, 4096),
++      .flags = (flags & FD_BO_GPUREADONLY) ? KGSL_MEMFLAGS_GPUREADONLY : 0,
++   };
++
++   int ret = kgsl_ioctl(dev->fd, IOCTL_KGSL_GPUMEM_ALLOC_ID, &req);
++   if (ret) {
++      ERROR_MSG("allocating %u bytes failed: %s", size, strerror(-ret));
++      return NULL;
++   }
++
++   struct fd_bo *bo = bo_init(dev, req.size, req.id, req.gpuaddr);
++   if (!bo) {
++      struct kgsl_gpumem_free_id free_req = { .id = req.id };
++      kgsl_ioctl(dev->fd, IOCTL_KGSL_GPUMEM_FREE_ID, &free_req);
++   }
++
++   return bo;
++}
++
++struct fd_bo *
++kgsl_bo_from_handle(struct fd_device *dev, uint32_t size, uint32_t handle)
++{
++   return NULL;
++}
++
++uint32_t
++kgsl_handle_from_dmabuf(struct fd_device *dev, int fd)
++{
++   return 0;
++}
++
++struct fd_bo *
++kgsl_bo_from_dmabuf(struct fd_device *dev, int fd)
++{
++   return NULL;
++}
++
++void
++kgsl_bo_close_handle(struct fd_bo *bo)
++{
++   struct kgsl_bo *kgsl_bo = to_kgsl_bo(bo);
++
++   /* KGSL does not keep buffers of running submits, so ask for a late free. */
++   if (kgsl_bo->timestamp) {
++      struct kgsl_cmdstream_freememontimestamp_ctxtid req = {
++         .context_id = kgsl_bo->drawctxt_id,
++         .gpuaddr = bo->iova,
++         .type = KGSL_TIMESTAMP_RETIRED,
++         .timestamp = kgsl_bo->timestamp,
++      };
++      if (!kgsl_ioctl(bo->dev->fd,
++                      IOCTL_KGSL_CMDSTREAM_FREEMEMONTIMESTAMP_CTXTID, &req))
++         return;
++      /* The context is gone, and destroying it waited for its submits. */
++   }
++
++   struct kgsl_gpumem_free_id req = { .id = bo->handle };
++   int ret = kgsl_ioctl(bo->dev->fd, IOCTL_KGSL_GPUMEM_FREE_ID, &req);
++   if (ret)
++      ERROR_MSG("freeing buffer %u failed: %s", bo->handle, strerror(-ret));
++}
+diff --git a/src/freedreno/drm/kgsl/kgsl_device.c b/src/freedreno/drm/kgsl/kgsl_device.c
+new file mode 100644
+index 00000000000..1a326e0d516
+--- /dev/null
++++ b/src/freedreno/drm/kgsl/kgsl_device.c
+@@ -0,0 +1,50 @@
++/*
++ * SPDX-License-Identifier: MIT
++ */
++
++#include <errno.h>
++
++#include "kgsl_priv.h"
++
++int
++kgsl_ioctl(int fd, unsigned long request, void *arg)
++{
++   int ret;
++
++   do {
++      ret = ioctl(fd, request, arg);
++   } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
++
++   return ret ? -errno : 0;
++}
++
++static void
++kgsl_device_destroy(struct fd_device *dev)
++{
++}
++
++static const struct fd_device_funcs funcs = {
++   .bo_new = kgsl_bo_new,
++   .bo_from_handle = kgsl_bo_from_handle,
++   .handle_from_dmabuf = kgsl_handle_from_dmabuf,
++   .bo_from_dmabuf = kgsl_bo_from_dmabuf,
++   .bo_close_handle = kgsl_bo_close_handle,
++   .pipe_new = kgsl_pipe_new,
++   .destroy = kgsl_device_destroy,
++};
++
++struct fd_device *
++kgsl_device_new(int fd)
++{
++   struct kgsl_device *kgsl_dev = calloc(1, sizeof(*kgsl_dev));
++   if (!kgsl_dev)
++      return NULL;
++
++   struct fd_device *dev = &kgsl_dev->base;
++   dev->funcs = &funcs;
++   /* Any number of command buffers, but neither fence files nor priorities. */
++   dev->version = FD_VERSION_UNLIMITED_CMDS;
++   dev->bo_size = sizeof(struct kgsl_bo);
++
++   return dev;
++}
+diff --git a/src/freedreno/drm/kgsl/kgsl_pipe.c b/src/freedreno/drm/kgsl/kgsl_pipe.c
+new file mode 100644
+index 00000000000..cf2d4bb4acb
+--- /dev/null
++++ b/src/freedreno/drm/kgsl/kgsl_pipe.c
+@@ -0,0 +1,156 @@
++/*
++ * SPDX-License-Identifier: MIT
++ */
++
++#include <errno.h>
++
++#include "kgsl_priv.h"
++
++static int
++kgsl_pipe_get_param(struct fd_pipe *pipe, enum fd_param_id param,
++                    uint64_t *value)
++{
++   struct kgsl_pipe *kgsl_pipe = to_kgsl_pipe(pipe);
++
++   switch (param) {
++   case FD_DEVICE_ID:
++   case FD_GPU_ID:
++      *value = kgsl_pipe->info.gpu_id;
++      return 0;
++   case FD_GMEM_SIZE:
++      *value = kgsl_pipe->info.gmem_sizebytes;
++      return 0;
++   case FD_GMEM_BASE:
++      *value = kgsl_pipe->info.gmem_gpubaseaddr;
++      return 0;
++   case FD_CHIP_ID:
++      *value = kgsl_pipe->info.chip_id;
++      return 0;
++   default:
++      /* Callers handle the absence of everything else. */
++      return -1;
++   }
++}
++
++static int
++kgsl_pipe_set_param(struct fd_pipe *pipe, enum fd_param_id param,
++                    uint64_t value)
++{
++   return -1;
++}
++
++static int
++kgsl_pipe_wait(struct fd_pipe *pipe, const struct fd_fence *fence,
++               uint64_t timeout)
++{
++   uint64_t ms = DIV_ROUND_UP(timeout, 1000000);
++   struct kgsl_device_waittimestamp_ctxtid req = {
++      .context_id = to_kgsl_pipe(pipe)->drawctxt_id,
++      .timestamp = fence->kfence,
++      .timeout = timeout == OS_TIMEOUT_INFINITE ? INT32_MAX
++                                                : MIN2(ms, INT32_MAX),
++   };
++
++   /* The submit failed, and the failure was reported. */
++   if (!fence->kfence)
++      return 0;
++
++   int ret =
++      kgsl_ioctl(pipe->dev->fd, IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID, &req);
++   if (ret && ret != -ETIMEDOUT)
++      ERROR_MSG("waiting for %u failed: %s", fence->kfence, strerror(-ret));
++
++   return ret;
++}
++
++static void
++kgsl_pipe_destroy(struct fd_pipe *pipe)
++{
++   struct kgsl_pipe *kgsl_pipe = to_kgsl_pipe(pipe);
++
++   if (kgsl_pipe->drawctxt_id) {
++      struct kgsl_drawctxt_destroy req = {
++         .drawctxt_id = kgsl_pipe->drawctxt_id,
++      };
++      kgsl_ioctl(pipe->dev->fd, IOCTL_KGSL_DRAWCTXT_DESTROY, &req);
++   }
++   if (kgsl_pipe->preamble)
++      fd_bo_del(kgsl_pipe->preamble);
++   fd_pipe_sp_ringpool_fini(pipe);
++   free(kgsl_pipe);
++}
++
++static const struct fd_pipe_funcs funcs = {
++   .ringbuffer_new_object = fd_ringbuffer_sp_new_object,
++   .submit_new = kgsl_submit_new,
++   .flush = fd_pipe_sp_flush,
++   .get_param = kgsl_pipe_get_param,
++   .set_param = kgsl_pipe_set_param,
++   .wait = kgsl_pipe_wait,
++   .destroy = kgsl_pipe_destroy,
++};
++
++struct fd_pipe *
++kgsl_pipe_new(struct fd_device *dev, enum fd_pipe_id id, uint32_t prio)
++{
++   if (id != FD_PIPE_3D)
++      return NULL;
++
++   struct kgsl_pipe *kgsl_pipe = calloc(1, sizeof(*kgsl_pipe));
++   if (!kgsl_pipe)
++      return NULL;
++
++   struct fd_pipe *pipe = &kgsl_pipe->base;
++   pipe->funcs = &funcs;
++   pipe->dev = dev;
++
++   struct kgsl_device_getproperty prop = {
++      .type = KGSL_PROP_DEVICE_INFO,
++      .value = &kgsl_pipe->info,
++      .sizebytes = sizeof(kgsl_pipe->info),
++   };
++   struct kgsl_drawctxt_create ctx = {
++      .flags = KGSL_CONTEXT_PREAMBLE | KGSL_CONTEXT_NO_GMEM_ALLOC |
++               KGSL_CONTEXT_PER_CONTEXT_TS | KGSL_CONTEXT_TYPE_GL,
++   };
++
++   int ret = kgsl_ioctl(dev->fd, IOCTL_KGSL_DEVICE_GETPROPERTY, &prop);
++   if (ret) {
++      ERROR_MSG("reading the GPU properties failed: %s", strerror(-ret));
++      goto fail;
++   }
++
++   kgsl_pipe->preamble =
++      fd_bo_new(dev, 4096, _FD_BO_NOSYNC, "kgsl-preamble");
++   if (!kgsl_pipe->preamble)
++      goto fail;
++   kgsl_pipe->preamble->bo_reuse = NO_CACHE;
++   uint32_t *cmds = fd_bo_map(kgsl_pipe->preamble);
++   if (!cmds)
++      goto fail;
++   cmds[0] = 0xc0001000; /* CP_NOP with one dword */
++   cmds[1] = 0;
++   kgsl_pipe->preamble_dwords = 2;
++
++   ret = kgsl_ioctl(dev->fd, IOCTL_KGSL_DRAWCTXT_CREATE, &ctx);
++   if (ret) {
++      ERROR_MSG("creating a GPU context failed: %s", strerror(-ret));
++      goto fail;
++   }
++   kgsl_pipe->drawctxt_id = ctx.drawctxt_id;
++
++   INFO_MSG("Pipe Info:");
++   INFO_MSG(" GPU-id:          %u", kgsl_pipe->info.gpu_id);
++   INFO_MSG(" Chip-id:         0x%08x", kgsl_pipe->info.chip_id);
++   INFO_MSG(" GMEM size:       0x%08x", kgsl_pipe->info.gmem_sizebytes);
++
++   fd_pipe_sp_ringpool_init(pipe);
++
++   return pipe;
++
++fail:
++   if (kgsl_pipe->preamble)
++      fd_bo_del(kgsl_pipe->preamble);
++   free(kgsl_pipe);
++   return NULL;
++}
+diff --git a/src/freedreno/drm/kgsl/kgsl_priv.h b/src/freedreno/drm/kgsl/kgsl_priv.h
+new file mode 100644
+index 00000000000..ed3086d76f9
+--- /dev/null
++++ b/src/freedreno/drm/kgsl/kgsl_priv.h
+@@ -0,0 +1,156 @@
++/*
++ * Backend for the KGSL 3.14 kernel interface of 32-bit Adreno 2xx devices.
++ * SPDX-License-Identifier: MIT
++ */
++
++#ifndef KGSL_PRIV_H_
++#define KGSL_PRIV_H_
++
++#include <sys/ioctl.h>
++
++#include "freedreno_drmif.h"
++#include "freedreno_priv.h"
++#include "freedreno_ringbuffer_sp.h"
++
++/* The old interface. src/freedreno/vulkan/msm_kgsl.h describes the 64-bit
++ * interface of newer kernels, whose structures differ.
++ */
++#define KGSL_CONTEXT_NO_GMEM_ALLOC  0x00000002
++#define KGSL_CONTEXT_SUBMIT_IB_LIST 0x00000004
++#define KGSL_CONTEXT_PREAMBLE       0x00000010
++#define KGSL_CONTEXT_PER_CONTEXT_TS 0x00000040
++#define KGSL_CONTEXT_TYPE_GL        (1 << 20)
++
++#define KGSL_MEMFLAGS_GPUREADONLY 0x01000000
++
++#define KGSL_PROP_DEVICE_INFO  1
++#define KGSL_TIMESTAMP_RETIRED 2
++
++struct kgsl_devinfo {
++   uint32_t device_id;
++   uint32_t chip_id;
++   uint32_t mmu_enabled;
++   uint32_t gmem_gpubaseaddr;
++   uint32_t gpu_id;
++   uint32_t gmem_sizebytes;
++};
++
++struct kgsl_ibdesc {
++   uint32_t gpuaddr;
++   void *hostptr;
++   uint32_t sizedwords;
++   uint32_t ctrl;
++};
++
++struct kgsl_device_getproperty {
++   uint32_t type;
++   void *value;
++   uint32_t sizebytes;
++};
++
++struct kgsl_device_waittimestamp_ctxtid {
++   uint32_t context_id;
++   uint32_t timestamp;
++   uint32_t timeout;
++};
++
++struct kgsl_ringbuffer_issueibcmds {
++   uint32_t drawctxt_id;
++   uint32_t ibdesc_addr;
++   uint32_t numibs;
++   uint32_t timestamp;
++   uint32_t flags;
++};
++
++struct kgsl_drawctxt_create {
++   uint32_t flags;
++   uint32_t drawctxt_id;
++};
++
++struct kgsl_drawctxt_destroy {
++   uint32_t drawctxt_id;
++};
++
++struct kgsl_cmdstream_freememontimestamp_ctxtid {
++   uint32_t context_id;
++   uint32_t gpuaddr;
++   uint32_t type;
++   uint32_t timestamp;
++};
++
++struct kgsl_gpumem_alloc_id {
++   uint32_t id;
++   uint32_t flags;
++   uint32_t size;
++   uint32_t mmapsize;
++   unsigned long gpuaddr;
++   uint32_t pad[2];
++};
++
++struct kgsl_gpumem_free_id {
++   uint32_t id;
++   uint32_t pad;
++};
++
++#define KGSL_IOC_TYPE 0x09
++#define IOCTL_KGSL_DEVICE_GETPROPERTY \
++   _IOWR(KGSL_IOC_TYPE, 0x2, struct kgsl_device_getproperty)
++#define IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID \
++   _IOW(KGSL_IOC_TYPE, 0x7, struct kgsl_device_waittimestamp_ctxtid)
++#define IOCTL_KGSL_RINGBUFFER_ISSUEIBCMDS \
++   _IOWR(KGSL_IOC_TYPE, 0x10, struct kgsl_ringbuffer_issueibcmds)
++#define IOCTL_KGSL_DRAWCTXT_CREATE \
++   _IOWR(KGSL_IOC_TYPE, 0x13, struct kgsl_drawctxt_create)
++#define IOCTL_KGSL_DRAWCTXT_DESTROY \
++   _IOW(KGSL_IOC_TYPE, 0x14, struct kgsl_drawctxt_destroy)
++#define IOCTL_KGSL_CMDSTREAM_FREEMEMONTIMESTAMP_CTXTID \
++   _IOW(KGSL_IOC_TYPE, 0x17, struct kgsl_cmdstream_freememontimestamp_ctxtid)
++#define IOCTL_KGSL_GPUMEM_ALLOC_ID \
++   _IOWR(KGSL_IOC_TYPE, 0x34, struct kgsl_gpumem_alloc_id)
++#define IOCTL_KGSL_GPUMEM_FREE_ID \
++   _IOWR(KGSL_IOC_TYPE, 0x35, struct kgsl_gpumem_free_id)
++
++struct kgsl_device {
++   struct fd_device base;
++};
++FD_DEFINE_CAST(fd_device, kgsl_device);
++
++struct kgsl_pipe {
++   struct fd_pipe base;
++   struct kgsl_devinfo info;
++   uint32_t drawctxt_id;
++
++   /* An empty command buffer in the place of the context preamble. Every
++    * batch sets up the whole GPU state itself.
++    */
++   struct fd_bo *preamble;
++   uint32_t preamble_dwords;
++};
++FD_DEFINE_CAST(fd_pipe, kgsl_pipe);
++
++struct kgsl_bo {
++   struct fd_bo base;
++
++   /* Last submit that uses this buffer. There is a single ring, so this one
++    * is also the last to retire, whichever context it belongs to.
++    */
++   uint32_t drawctxt_id;
++   uint32_t timestamp;
++};
++FD_DEFINE_CAST(fd_bo, kgsl_bo);
++
++int kgsl_ioctl(int fd, unsigned long request, void *arg);
++
++struct fd_device *kgsl_device_new(int fd);
++struct fd_pipe *kgsl_pipe_new(struct fd_device *dev, enum fd_pipe_id id,
++                              uint32_t prio);
++struct fd_bo *kgsl_bo_new(struct fd_device *dev, uint32_t size, uint32_t flags);
++struct fd_bo *kgsl_bo_from_handle(struct fd_device *dev, uint32_t size,
++                                  uint32_t handle);
++uint32_t kgsl_handle_from_dmabuf(struct fd_device *dev, int fd);
++struct fd_bo *kgsl_bo_from_dmabuf(struct fd_device *dev, int fd);
++void kgsl_bo_close_handle(struct fd_bo *bo);
++
++struct fd_submit *kgsl_submit_new(struct fd_pipe *pipe);
++
++#endif /* KGSL_PRIV_H_ */
+diff --git a/src/freedreno/drm/kgsl/kgsl_ringbuffer.c b/src/freedreno/drm/kgsl/kgsl_ringbuffer.c
+new file mode 100644
+index 00000000000..a66c824b7a2
+--- /dev/null
++++ b/src/freedreno/drm/kgsl/kgsl_ringbuffer.c
+@@ -0,0 +1,102 @@
++/*
++ * SPDX-License-Identifier: MIT
++ */
++
++#include <errno.h>
++#include <unistd.h>
++
++#include "util/libsync.h"
++
++#include "kgsl_priv.h"
++
++static int
++flush_submit_list(struct list_head *submit_list)
++{
++   struct fd_submit_sp *fd_submit = to_fd_submit_sp(last_submit(submit_list));
++   struct fd_pipe *pipe = fd_submit->base.pipe;
++   struct kgsl_pipe *kgsl_pipe = to_kgsl_pipe(pipe);
++   unsigned nr_cmds = 1;
++
++   MESA_TRACE_FUNC();
++
++   foreach_submit (submit, submit_list) {
++      assert(submit->pipe == pipe);
++      nr_cmds += to_fd_ringbuffer_sp(submit->primary)->u.nr_cmds;
++   }
++
++   struct kgsl_ibdesc cmds[nr_cmds];
++   unsigned idx = 0;
++
++   /* The kernel skips the first one unless the context has changed. */
++   cmds[idx++] = (struct kgsl_ibdesc) {
++      .gpuaddr = kgsl_pipe->preamble->iova,
++      .sizedwords = kgsl_pipe->preamble_dwords,
++   };
++
++   foreach_submit_safe (submit, submit_list) {
++      struct fd_ringbuffer_sp *primary = to_fd_ringbuffer_sp(submit->primary);
++
++      for (unsigned i = 0; i < primary->u.nr_cmds; i++) {
++         struct fd_bo *ring_bo = primary->u.cmds[i].ring_bo;
++
++         fd_submit_append_bo(fd_submit, ring_bo);
++         /* The kernel refuses empty command buffers. */
++         if (!primary->u.cmds[i].size)
++            continue;
++         cmds[idx++] = (struct kgsl_ibdesc) {
++            .gpuaddr = ring_bo->iova + submit_offset(ring_bo, primary->offset),
++            .sizedwords = primary->u.cmds[i].size / 4,
++         };
++      }
++
++      if (submit == last_submit(submit_list))
++         break;
++
++      struct fd_submit_sp *deferred = to_fd_submit_sp(submit);
++      for (unsigned i = 0; i < deferred->nr_bos; i++)
++         fd_submit_append_bo(fd_submit, deferred->bos[i]);
++
++      list_del(&submit->node);
++      fd_submit_del(submit);
++   }
++
++   if (fd_submit->in_fence_fd != -1) {
++      sync_wait(fd_submit->in_fence_fd, -1);
++      close(fd_submit->in_fence_fd);
++   }
++
++   /* Write-combined memory may still sit in the store buffer of the CPU. */
++   __sync_synchronize();
++
++   struct kgsl_ringbuffer_issueibcmds req = {
++      .drawctxt_id = kgsl_pipe->drawctxt_id,
++      .ibdesc_addr = (uint32_t)(uintptr_t)cmds,
++      .numibs = idx,
++      .flags = KGSL_CONTEXT_SUBMIT_IB_LIST,
++   };
++
++   DEBUG_MSG("nr_cmds=%u, nr_bos=%u", idx, fd_submit->nr_bos);
++
++   int ret =
++      kgsl_ioctl(pipe->dev->fd, IOCTL_KGSL_RINGBUFFER_ISSUEIBCMDS, &req);
++   if (ret) {
++      ERROR_MSG("submit failed: %s", strerror(-ret));
++      return ret;
++   }
++
++   fd_submit->out_fence->kfence = req.timestamp;
++   for (unsigned i = 0; i < fd_submit->nr_bos; i++) {
++      struct kgsl_bo *kgsl_bo = to_kgsl_bo(fd_submit->bos[i]);
++
++      kgsl_bo->drawctxt_id = kgsl_pipe->drawctxt_id;
++      kgsl_bo->timestamp = req.timestamp;
++   }
++
++   return 0;
++}
++
++struct fd_submit *
++kgsl_submit_new(struct fd_pipe *pipe)
++{
++   return fd_submit_sp_new(pipe, flush_submit_list);
++}
+diff --git a/src/freedreno/drm/meson.build b/src/freedreno/drm/meson.build
+index 944ce836217..4d336928cfd 100644
+--- a/src/freedreno/drm/meson.build
++++ b/src/freedreno/drm/meson.build
+@@ -65,6 +65,17 @@ if freedreno_kmds.contains('virtio')
+   libfreedreno_drm_link_with += libvdrm
+ endif
+ 
++if freedreno_kmds.contains('kgsl')
++  libfreedreno_drm_files += files(
++    'kgsl/kgsl_bo.c',
++    'kgsl/kgsl_device.c',
++    'kgsl/kgsl_pipe.c',
++    'kgsl/kgsl_priv.h',
++    'kgsl/kgsl_ringbuffer.c',
++  )
++  libfreedreno_drm_flags += '-DHAVE_FREEDRENO_KGSL=1'
++endif
++
+ libfreedreno_drm = static_library(
+   'freedreno_drm',
+   [
+diff --git a/src/gallium/drivers/freedreno/freedreno_screen.c b/src/gallium/drivers/freedreno/freedreno_screen.c
+index 0b84cfa115c..e755d0e4a9a 100644
+--- a/src/gallium/drivers/freedreno/freedreno_screen.c
++++ b/src/gallium/drivers/freedreno/freedreno_screen.c
+@@ -1023,6 +1023,8 @@ fd_screen_create(int fd,
+    if (fd_pipe_get_param(screen->pipe, FD_NR_PRIORITIES, &val)) {
+       DBG("could not get # of rings");
+       screen->priority_mask = 0;
++      /* Without submit queues, fd_pipe_new2() only takes this one: */
++      screen->prio_high = screen->prio_norm = screen->prio_low = 1;
+    } else {
+       /* # of rings equates to number of unique priority values: */
+       screen->priority_mask = (1 << val) - 1;
+diff --git a/src/loader/loader.c b/src/loader/loader.c
+index 50426eb90b7..7e9e28cd146 100644
+--- a/src/loader/loader.c
++++ b/src/loader/loader.c
+@@ -109,6 +109,14 @@ char *
+ loader_get_kernel_driver_name(int fd)
+ {
+    char *driver;
++
++   /* The older Qualcomm driver is not a DRM driver. */
++   char path[32] = "", link[32];
++   snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
++   if (readlink(link, path, sizeof(path) - 1) > 0 &&
++       !strcmp(path, "/dev/kgsl-3d0"))
++      return strdup("kgsl");
++
+    drmVersionPtr version = drmGetVersion(fd);
+ 
+    if (!version) {

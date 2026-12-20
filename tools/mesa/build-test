@@ -1,0 +1,16 @@
+#!/bin/bash
+# Build gles-test for Android, where it uses the Adreno files of the phone.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+docker run --network none --rm -v "$PWD/out/pre3:/out" -v "$PWD/tools/mesa:/t:ro" -v "$PWD/sources:/s:ro" webos-android:gfx bash -ec '
+b=/s/aosp-bionic/libc
+inc="-nostdinc -isystem $b/arch-arm/include -isystem $b/include -isystem $b/kernel/common -isystem $b/kernel/arch-arm -isystem /s/aosp-bionic/libm/include -isystem /s/aosp-bionic/libstdc++/include -isystem $(arm-linux-gnueabi-gcc -print-file-name=include)"
+cat >/tmp/start.c <<C
+extern int main(int,char **);
+extern void __libc_init(void *,void (*)(void),int (*)(int,char **),void *);
+static void (*none[])(void)={(void (*)(void))-1,0};
+void *arrays[]={none,none,none};
+__asm__(".text\n.arm\n.global _start\n_start:\n mov r0,sp\n mov r1,#0\n ldr r2,=main\n ldr r3,=arrays\n b __libc_init\n.ltorg\n");
+C
+arm-linux-gnueabi-gcc $inc -I/s/aosp-native/opengl/include -O2 -march=armv7-a -mfloat-abi=softfp -mfpu=neon -marm -fno-stack-protector -U_FORTIFY_SOURCE -DANDROID -D__ANDROID__ -std=gnu99 -fPIE -pie -Wl,-dynamic-linker,/system/bin/linker -nostdlib -Wl,--hash-style=sysv,--allow-shlib-undefined -L/out/api19/system/lib -o /out/mesa/gles-test-android /tmp/start.c /t/gles-test.c -lEGL -lGLESv2 -lm -lc -lgcc
+'
