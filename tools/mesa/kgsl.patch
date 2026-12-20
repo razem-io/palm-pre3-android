@@ -14,7 +14,7 @@ index 3fab8181371..8dab55b3ae9 100644
     assert(software || dri2_dpy->fd_render_gpu >= 0);
  
 diff --git a/src/egl/drivers/dri2/platform_android.c b/src/egl/drivers/dri2/platform_android.c
-index 5da2a2523b0..5fcc28303b1 100644
+index 5da2a2523b0..31b3658c6e8 100644
 --- a/src/egl/drivers/dri2/platform_android.c
 +++ b/src/egl/drivers/dri2/platform_android.c
 @@ -657,8 +657,23 @@ droid_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
@@ -58,6 +58,21 @@ index 5da2a2523b0..5fcc28303b1 100644
     if (dri2_dpy->fd_render_gpu < 0) {
        _eglLog(_EGL_WARNING, "Failed to open %s DRM device",
                vendor_name ? "desired" : "any");
+@@ -1283,6 +1307,14 @@ dri2_initialize_android(_EGLDisplay *disp)
+     */
+    droid_add_configs_for_visuals(disp);
+ 
++   /* Android insists on a config with float colors if this is there. */
++   disp->Extensions.EXT_pixel_format_float = EGL_FALSE;
++   for (int i = 0; disp->Configs && i < disp->Configs->Size; i++) {
++      const _EGLConfig *conf = disp->Configs->Elements[i];
++      if (conf->ComponentType == EGL_COLOR_COMPONENT_TYPE_FLOAT_EXT)
++         disp->Extensions.EXT_pixel_format_float = EGL_TRUE;
++   }
++
+    /* Fill vtbl last to prevent accidentally calling virtual function during
+     * initialization.
+     */
 diff --git a/src/egl/drivers/dri2/platform_surfaceless.c b/src/egl/drivers/dri2/platform_surfaceless.c
 index 16b4e3d6033..efb430054b0 100644
 --- a/src/egl/drivers/dri2/platform_surfaceless.c
@@ -904,11 +919,90 @@ index 944ce836217..4d336928cfd 100644
  libfreedreno_drm = static_library(
    'freedreno_drm',
    [
+diff --git a/src/gallium/drivers/freedreno/a2xx/fd2_draw.c b/src/gallium/drivers/freedreno/a2xx/fd2_draw.c
+index c7ee307d6d7..68e926dbbc0 100644
+--- a/src/gallium/drivers/freedreno/a2xx/fd2_draw.c
++++ b/src/gallium/drivers/freedreno/a2xx/fd2_draw.c
+@@ -78,6 +78,19 @@ draw_impl(struct fd_context *ctx, const struct pipe_draw_info *info,
+    OUT_PKT0(ring, REG_A2XX_TC_CNTL_STATUS, 1);
+    OUT_RING(ring, A2XX_TC_CNTL_STATUS_L2_INVALIDATE);
+ 
++   /* The binning shader takes the offset from C64.  The dummy draw below runs
++    * it too, so the offset of this draw has to be set already.  Otherwise it
++    * would overwrite the visibility data of the previous draw.
++    */
++   if (binning && is_a20x(ctx->screen)) {
++      OUT_PKT3(ring, CP_SET_CONSTANT, 5);
++      OUT_RING(ring, 0x00000180);
++      OUT_RING(ring, fui(ctx->batch->num_vertices));
++      OUT_RING(ring, fui(0.0f));
++      OUT_RING(ring, fui(0.0f));
++      OUT_RING(ring, fui(0.0f));
++   }
++
+    if (is_a20x(ctx->screen)) {
+       /* wait for DMA to finish and
+        * dummy draw one triangle with indexes 0,0,0.
+@@ -112,16 +125,6 @@ draw_impl(struct fd_context *ctx, const struct pipe_draw_info *info,
+                                               : 0); /* VGT_MIN_VTX_INDX */
+    }
+ 
+-   /* binning shader will take offset from C64 */
+-   if (binning && is_a20x(ctx->screen)) {
+-      OUT_PKT3(ring, CP_SET_CONSTANT, 5);
+-      OUT_RING(ring, 0x00000180);
+-      OUT_RING(ring, fui(ctx->batch->num_vertices));
+-      OUT_RING(ring, fui(0.0f));
+-      OUT_RING(ring, fui(0.0f));
+-      OUT_RING(ring, fui(0.0f));
+-   }
+-
+    enum pc_di_vis_cull_mode vismode = USE_VISIBILITY;
+    if (binning || info->mode == MESA_PRIM_POINTS)
+       vismode = IGNORE_VISIBILITY;
+@@ -196,7 +199,7 @@ fd2_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *pinfo,
+          draw_impl(ctx, pinfo, &draw, ctx->batch->draw, index_offset, false);
+          draw_impl(ctx, pinfo, &draw, ctx->batch->binning, index_offset, true);
+          draw.start += step;
+-         ctx->batch->num_vertices += step;
++         ctx->batch->num_vertices += align(step, 4);
+       }
+       /* changing this value is a hack, restore it */
+       ctx->batch->num_vertices = num_vertices;
+@@ -207,7 +210,9 @@ fd2_draw_vbo(struct fd_context *ctx, const struct pipe_draw_info *pinfo,
+ 
+    fd_context_all_clean(ctx);
+ 
+-   ctx->batch->num_vertices += pdraw->count * pinfo->instance_count;
++   /* The visibility data of every draw starts at a whole dword. */
++   ctx->batch->num_vertices +=
++      align(pdraw->count * pinfo->instance_count, 4);
+ 
+    return true;
+ }
 diff --git a/src/gallium/drivers/freedreno/a2xx/fd2_emit.c b/src/gallium/drivers/freedreno/a2xx/fd2_emit.c
-index ac24ddfdb88..93cd0352b37 100644
+index ac24ddfdb88..468c7da20dd 100644
 --- a/src/gallium/drivers/freedreno/a2xx/fd2_emit.c
 +++ b/src/gallium/drivers/freedreno/a2xx/fd2_emit.c
-@@ -499,7 +499,16 @@ fd2_emit_restore(struct fd_context *ctx, struct fd_ringbuffer *ring)
+@@ -400,6 +400,17 @@ fd2_emit_restore(struct fd_context *ctx, struct fd_ringbuffer *ring)
+                         A2XX_RB_BC_CONTROL_ACCUM_DATA_FIFO_LIMIT(8) |
+                         A2XX_RB_BC_CONTROL_MEM_EXPORT_TIMEOUT_SELECT(3));
+ 
++      /* Without a fixed split of the registers, vertices of draws with more
++       * than 64 of them overwrite each other on A205.  The value is the one
++       * of the original driver.
++       */
++      if (ctx->screen->gpu_id == 205) {
++         OUT_WFI(ring);
++         OUT_PKT0(ring, REG_A2XX_SQ_GPR_MANAGEMENT, 1);
++         OUT_RING(ring, A2XX_SQ_GPR_MANAGEMENT_REG_SIZE_PIX(96) |
++                           A2XX_SQ_GPR_MANAGEMENT_REG_SIZE_VTX(32));
++      }
++
+       /* not sure why this is required */
+       OUT_PKT3(ring, CP_SET_CONSTANT, 2);
+       OUT_RING(ring, CP_REG(REG_A2XX_PA_SC_VIZ_QUERY));
+@@ -499,7 +510,16 @@ fd2_emit_restore(struct fd_context *ctx, struct fd_ringbuffer *ring)
     OUT_RING(ring, 0x00000000); /* SQ_WRAPPING_1 */
  
     OUT_PKT3(ring, CP_SET_DRAW_INIT_FLAGS, 1);
@@ -927,10 +1021,28 @@ index ac24ddfdb88..93cd0352b37 100644
     OUT_PKT3(ring, CP_WAIT_REG_EQ, 4);
     OUT_RING(ring, 0x000005d0);
 diff --git a/src/gallium/drivers/freedreno/freedreno_screen.c b/src/gallium/drivers/freedreno/freedreno_screen.c
-index 0b84cfa115c..e755d0e4a9a 100644
+index 0b84cfa115c..08794110b82 100644
 --- a/src/gallium/drivers/freedreno/freedreno_screen.c
 +++ b/src/gallium/drivers/freedreno/freedreno_screen.c
-@@ -1023,6 +1023,8 @@ fd_screen_create(int fd,
+@@ -25,6 +25,7 @@
+ #include <errno.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include "drm-uapi/drm.h"
+ #include "drm-uapi/drm_fourcc.h"
+ 
+ #include "freedreno_fence.h"
+@@ -685,6 +686,9 @@ fd_init_screen_caps(struct fd_screen *screen)
+ 
+    caps->uma = true;
+    caps->memobj = fd_device_version(screen->dev) >= FD_VERSION_MEMORY_FD;
++   /* KGSL is not a DRM driver, but imports the shared memory of Android. */
++   if (!caps->dmabuf)
++      caps->dmabuf = DRM_PRIME_CAP_IMPORT;
+    caps->native_fence_fd = fd_device_version(screen->dev) >= FD_VERSION_FENCE_FD;
+    caps->fence_signal = screen->has_syncobj;
+    caps->cull_distance = is_a6xx(screen);
+@@ -1023,6 +1027,8 @@ fd_screen_create(int fd,
     if (fd_pipe_get_param(screen->pipe, FD_NR_PRIORITIES, &val)) {
        DBG("could not get # of rings");
        screen->priority_mask = 0;
