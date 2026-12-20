@@ -4,7 +4,7 @@
 set -euo pipefail
 m=arch/arm/mach-msm
 mkdir -p $m
-for f in Kconfig Makefile Makefile.boot rib.h board-rib.c rib_klog.c rib_watchdog.c rib_fiq.S; do
+for f in Kconfig Makefile Makefile.boot rib.h board-rib.c rib_klog.c rib_watchdog.c rib_fiq.S rib_usb.c; do
     cmp -s /rib49/$f $m/$f || cp /rib49/$f $m/
 done
 grep -q mach-msm arch/arm/Kconfig || perl -0pi -e '
@@ -56,3 +56,12 @@ f=arch/arm/include/asm/sparsemem.h
 sed -i 's/^#define MAX_PHYSMEM_BITS\t36/#define MAX_PHYSMEM_BITS\t32/' $f
 grep -qE 'MAX_PHYSMEM_BITS[[:space:]]+32' $f
 sed -i '/mmc-msm_sdcc.h/d' $m/devices-msm7x30.c
+# The regulators behind the modem, from Linux 3.4.
+for f in proccomm-regulator.c proccomm-regulator.h board-msm7x30-regulator.c board-msm7x30-regulator.h; do
+    sed -e 's/__devinit\b//; s/__devexit_p(\(.*\))/\1/; s/__devexit\b//' \
+        -e 's|<mach/proc_comm.h>|"proc_comm.h"|' \
+        -e 's/regulator_register(&d->rdesc, parent, &info->init_data, d, NULL)/regulator_register(\&d->rdesc, \&(struct regulator_config){ .dev = parent, .init_data = \&info->init_data, .driver_data = d })/' \
+        /out/from34/$f > /tmp/$f
+    cmp -s /tmp/$f $m/$f || cp /tmp/$f $m/
+done
+grep -q 'struct regulator_config' $m/proccomm-regulator.c

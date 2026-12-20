@@ -11,6 +11,8 @@
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -40,6 +42,84 @@ static double now(void)
 	return t.tv_sec + t.tv_nsec / 1e9;
 }
 
+/*
+ * Takes commands from the computer over USB:
+ *   log                      the kernel log so far
+ *   run SIZE ARGUMENTS...    followed by SIZE bytes of a program, which is run
+ *   end                      restart the phone
+ * Every answer ends with a line "RIB49_DONE code".
+ */
+static void serve(void)
+{
+	char line[512], *arg[40];
+	static char data[65536];
+	struct termios t;
+	struct stat st;
+	FILE *in, *out;
+	int fd, i, n, code;
+	double from = now();
+
+	/* The watchdog ends this when nobody calls. */
+	while (stat("/dev/ttyGS0", &st) && now() - from < 20)
+		usleep(100000);
+	fd = open("/dev/ttyGS0", O_RDWR | O_NOCTTY);
+	if (fd < 0) {
+		say("no USB\n");
+		return;
+	}
+	tcgetattr(fd, &t);
+	cfmakeraw(&t);
+	tcsetattr(fd, TCSANOW, &t);
+	say("a computer is there\n");
+	in = fdopen(fd, "r");
+	out = fdopen(dup(fd), "w");
+	fprintf(out, "RIB49_HELLO\n");
+	fflush(out);
+	while (fgets(line, sizeof(line), in)) {
+		code = 0;
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strcmp(line, "end"))
+			break;
+		if (!strcmp(line, "log")) {
+			int k = open("/kmsg", O_RDONLY | O_NONBLOCK);
+			char rec[8192];
+
+			while ((n = read(k, rec, sizeof(rec) - 1)) > 0) {
+				rec[n] = 0;
+				if (!strstr(rec, "nduid"))
+					fwrite(rec, 1, n, out);
+			}
+			close(k);
+		} else if (!strncmp(line, "run ", 4)) {
+			size_t size = atoi(strtok(line, " ") ? strtok(NULL, " ") : "0");
+			int x = open("/x", O_CREAT | O_TRUNC | O_WRONLY, 0700);
+
+			while (size && (n = fread(data, 1, size < sizeof(data) ?
+						  size : sizeof(data), in)) > 0) {
+				write(x, data, n);
+				size -= n;
+			}
+			close(x);
+			arg[0] = "/x";
+			for (i = 1; i < 39 && (arg[i] = strtok(NULL, " ")); i++)
+				;
+			arg[i] = NULL;
+			fflush(out);
+			if (!(n = fork())) {
+				dup2(fd, 1);
+				dup2(fd, 2);
+				execv("/x", arg);
+				_exit(127);
+			}
+			waitpid(n, &code, 0);
+		} else if (*line) {
+			code = -1;
+		}
+		fprintf(out, "\nRIB49_DONE %d\n", code);
+		fflush(out);
+	}
+}
+
 int main(void)
 {
 	volatile unsigned n;
@@ -50,6 +130,7 @@ int main(void)
 	mount("proc", "/proc", "proc", 0, NULL);
 	mount("sysfs", "/sys", "sysfs", 0, NULL);
 	mount("debugfs", "/sys/kernel/debug", "debugfs", 0, NULL);
+	mount("dev", "/dev", "devtmpfs", 0, NULL);
 	mknod("/kmsg", S_IFCHR | 0600, 1 << 8 | 11);
 	log_ = fopen("/kmsg", "w");
 	if (!log_)
@@ -84,7 +165,7 @@ int main(void)
 	say("slept 5 s, took %.3f s\n", now() - at);
 	show("/proc/interrupts");
 	show("/sys/kernel/debug/clk/clk_summary");
-	sync();
+	serve();
 	say("done, restarting\n");
 	reboot(RB_AUTOBOOT);
 	for (;;)

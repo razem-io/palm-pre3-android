@@ -14,6 +14,7 @@ config ARCH_MSM7X30
 
 config MACH_RIB
 	def_bool y
+	select USB_PHY if USB_GADGET
 
 config ARCH_MSM_SCORPION
 	bool

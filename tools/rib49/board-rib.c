@@ -20,6 +20,7 @@
 #include <asm/setup.h>
 #include <asm/tlbflush.h>
 #include <mach/msm_iomap.h>
+#include "board-msm7x30-regulator.h"
 #include "common.h"
 #include "devices.h"
 #include "gpiomux.h"
@@ -50,8 +51,15 @@ static void rib_power_off(void)
 		cpu_relax();
 }
 
+static struct platform_device rib_regulators = {
+	.name	= PROCCOMM_REGULATOR_DEV_NAME,
+	.id	= -1,
+	.dev	= { .platform_data = &msm7x30_proccomm_regulator_data },
+};
+
 static struct platform_device *rib_devices[] __initdata = {
 	&msm_clock_7x30,
+	&rib_regulators,
 };
 
 static void __init rib_init(void)

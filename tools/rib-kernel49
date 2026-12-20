@@ -18,6 +18,11 @@ if [[ $have != "$commit" ]]; then
     git -C sources/kernel316 archive "$(lock kernel316)" arch/arm/mach-msm | docker run --rm -i --network none -v "$volume:/src" webos-android:pre3 \
         bash -ec 'tar -xf - -C /src; echo "$1" > /src/.rib-commit' _ "$commit"
 fi
+# The regulators behind the modem never were in Linux itself.
+mkdir -p "$out/from34"
+for f in proccomm-regulator.c proccomm-regulator.h board-msm7x30-regulator.c board-msm7x30-regulator.h; do
+    git -C sources/kernel34n show "$(lock kernel34n):arch/arm/mach-msm/$f" > "$out/from34/$f"
+done
 docker run --rm --network none -v "$volume:/src" -v "$PWD/tools/rib49:/rib49:ro" -v "$PWD/tools/rib34:/rib34:ro" -v "$out:/out" webos-android:pre3 bash -ec '
 cd /src
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabi-
