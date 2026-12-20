@@ -541,3 +541,35 @@ Fallen:
 | Akkuchip A6, Ladechip SMB339 | eigener Treiber: Akkustand und Laden am USB; Ladestation (Touchstone) fehlt |
 
 Fehlende Treiber liegen im Palm-Kernel 2.6.32 als Quelltext vor.
+
+### Android 8.1
+
+LineageOS 15.1 mit Linux 3.4.113 startet seit dem 20.12.2026 bis zum Startbildschirm. Es liegt als Datei im Datenbereich (Ordner `android81`), der Kernel kommt vom Rechner. Das fest installierte Android 4.4 bleibt unberührt und startet nach jedem Neustart wieder.
+
+1. `tools/rib81/sync` lädt die Quellen in das Docker-Volume `rib-a81`.
+2. `tools/rib81/build systemimage` überträgt Gerätebeschreibung und Änderungen (`prepare`) und baut.
+3. `tools/rib81/pack` erzeugt das Paket. Haben sich seit dem letzten vollen Paket nur Inhalte geändert, entsteht stattdessen ein kleines Zusatzpaket. `pack full` erzwingt das volle Paket.
+4. `tools/rib-kernel34 n` baut den Kernel.
+5. `tools/rib-try34 SHA256 --android81 DATEI` startet vom Bootloader aus. Die Benutzerdaten bleiben erhalten, mit `RIB_FRESH=1` beginnt Android von vorn.
+
+Gemessen: erster Start mit voller Übertragung und neuen Daten 328 Sekunden ab Übertragungsende, danach 55 Sekunden. Mit Zusatzpaket vergehen vom Bootloader bis zum fertigen Android 64 bis 66 Sekunden.
+
+| Funktion | Ergebnis am 20.12.2026 |
+|---|---|
+| Bild | fehlerfrei, beim Scrollen in den Einstellungen im Mittel 20 ms pro Bild, 99 % unter 31 ms |
+| Touch | nachgestellter Finger und Wischgesten kommen an |
+| Tastatur | alle sieben Spalten liefern Tasten |
+| WLAN | verbindet mit dem in 4.4 gespeicherten Netz, auch nach dem Schlaf |
+| Schlaf | 19,3 von 20 Sekunden in einem Stück, Bildschirm nach 1,4 Sekunden wieder an |
+| Laden | wird erkannt |
+| Ton | Wiedergabe läuft bis zum Treiber, der Lautsprecher war dabei stumm |
+| Speicher | rund 200 MB frei, 5 MB Auslagerung |
+
+Offen: hörbarer Ton, Kopfhörer, Mikrofon, Telefonie, Kamera, Bluetooth und ein Dauertest. Der Kernel 3.4.113 hat die alte Weckerschnittstelle nicht mehr, deshalb läuft Android 4.4 nur mit 3.4.82. USB-Zugriff mit Root-Rechten ist noch an und muss vor dem Alltag abgeschaltet werden.
+
+Vier Fehler, die leicht wiederkommen:
+
+- Android 8 schreibt beim Aufwachen kein `on` nach `/sys/power/state`. Ohne die Ergänzung in `libsuspend` bleibt der Bildschirm nach dem Schlaf dunkel.
+- Eine `.kl`-Datei mit der Markierung `WAKE` wird als Ganzes abgelehnt, der Einschaltknopf wirkt dann als „Ende“-Taste.
+- Das feine Rauschen in Farbverläufen kann die Adreno 205 nicht berechnen, es entstehen bunte Punkte.
+- Merkmale mit `notLowRam` fehlen auf diesem Gerät. Ohne `app_widgets` stürzt der Startbildschirm ab.
