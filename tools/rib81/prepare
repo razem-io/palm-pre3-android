@@ -68,6 +68,19 @@ grep -q "rib: 3.4 has no other" $k
 c=/a/packages/apps/Camera2/src/com/android/camera/one/config/OneCameraFeatureConfigCreator.java
 sed -i "s/^        boolean useCaptureModule = true;\$/        boolean useCaptureModule = false;  \/\/ rib: no camera at the back/" $c
 grep -q "rib: no camera at the back" $c
+# Every tap on the icon of the browser opened one more page and kept the others
+# in memory, until nothing was left. Go back to the open page.
+j=/a/packages/apps/Jelly/app/src/main
+sed -i "s/^\( *\)android:documentLaunchMode=\"always\"\$/\1android:documentLaunchMode=\"intoExisting\"\n\1android:maxRecents=\"4\"/" $j/AndroidManifest.xml
+grep -q "android:maxRecents=\"4\"" $j/AndroidManifest.xml
+# Pages Android drops from its list stay alive, so the browser closes the one
+# not used for the longest time itself.
+m=$j/java/org/lineageos/jelly/MainActivity.java
+grep -q "rib: four pages" $m || sed -i \
+    -e "s|^    private boolean mSearchActive = false;\$|&\n\n    // rib: four pages at most, the last one used is at the end\n    private static final java.util.ArrayList<MainActivity> sPages = new java.util.ArrayList<>();|" \
+    -e "/^    protected void onResume() {\$/,/^    }/s|^        super.onResume();\$|&\n        sPages.remove(this);\n        sPages.add(this);\n        while (sPages.size() > 4) sPages.remove(0).finishAndRemoveTask();|" \
+    -e "/^    protected void onDestroy() {\$/,/^    }/s|^        super.onDestroy();\$|        sPages.remove(this);\n&|" $m
+[ $(grep -c "sPages" $m) = 5 ]
 # Screen and touch of this kernel switch on when somebody writes "on" into
 # /sys/power/state, as Android did up to version 7. Its own locks decide when
 # the processor sleeps, so no thread has to ask for it.
