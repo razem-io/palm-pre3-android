@@ -729,3 +729,28 @@ Bei der Installation gingen beim ersten Übertragen des Android-Pakets Bytes ver
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.
 - `CONFIG_AUTO_ZRELADDR` muss aus sein. Sonst entpackt sich der Kernel nach 0x8000 statt 0x208000 und hängt sofort.
+
+### Freier Grafiktreiber
+
+Mesa 26.3.2 mit freedreno (a2xx) und einem eigenen Teil für die KGSL-Schnittstelle des Kernels ersetzt die Adreno-Dateien. `tools/mesa/build-android` baut ihn gegen den Android-Baum, `tools/mesa/kgsl.patch` enthält alle Änderungen an Mesa (`tools/mesa/save-patch` schreibt sie). Zum Ausprobieren liegt er in `/data/mesa/egl` und wird über `/system/lib/egl` gelegt. Ein Neustart bringt die Adreno-Dateien zurück.
+
+Fehler im Bild, die behoben sind:
+
+- Adreno 205 braucht eine feste Aufteilung der Shader-Register (`SQ_GPR_MANAGEMENT`), sonst überschreiben sich die Ecken großer Zeichnungen gegenseitig.
+- Vor jeder Zeichnung läuft eine leere Zeichnung, die den Binning-Shader mitlaufen lässt. Sie überschrieb die Sichtbarkeitsdaten der vorigen Zeichnung, weil deren Versatz (C64) erst danach gesetzt wurde. Diese Daten beginnen außerdem immer an einem ganzen Wort.
+
+`tools/mesa/gles-test` vergleicht Testbilder mit denen der Adreno-Dateien, `kgsl-trace.so` und `read-trace` zeichnen auf, was beide Treiber an den Chip schicken.
+
+Tempo: Der Kernel erzeugt jetzt Fence-Dateien für den Grafikchip (`tools/rib49/gpu/kgsl_sync.c`). Damit wartet Mesa beim Abgeben eines Bilds nicht mehr. Fences anderer Programme, die vom Grafikchip stammen, braucht es nicht abzuwarten: Es gibt nur einen Ring, also läuft alles, was später kommt, auch später. Außerdem behält Mesa die importierten Bildpuffer, statt sie in jedem Bild neu einzubinden; das kostete die Hälfte der Zeit. Gemessen am 20.12.2026 mit `tools/mesa/swipe` (wischt direkt über den Touch-Eingang):
+
+| | Adreno | Mesa |
+| --- | --- | --- |
+| Einstellungen blättern, Bilder in 17 s | 983 | 1039 |
+| Mitte / 90 % / 95 % | 20 / 22 / 24 ms | 10 / 13 / 14 ms |
+| App-Liste, Mitte | 22 ms | 18 ms |
+| Browser, Mitte | 53 ms | 53 ms |
+| Start Einstellungen / Rechner / Kontakte | 1,1 / 1,2 / 2,2 s | 1,1 / 1,2 / 2,1 s |
+
+Im Browser rechnet fast nur Chromium selbst, der Grafiktreiber hat daran rund 10 %.
+
+Beim Auslesen aller Einstellungen des Takt-Reglers stürzte der Kernel ab: `boostpulse` lässt sich nur schreiben, und 4.9 rief beim Lesen eine fehlende Funktion auf. `patch-android` fängt das ab.
