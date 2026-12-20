@@ -688,7 +688,21 @@ Geprüft am 20.12.2026 mit Android 8.1: Sperrbildschirm mit der Adreno-Grafik, E
 
 - Den Datenverbrauch je App zählt `xt_qtaguid`. Es fehlt im Zweig android-4.9-q und kommt deshalb aus android-4.9-p. Ohne das Modul wartet Android bei jedem Start 30 Sekunden vergeblich.
 
-Es fehlen: Ton und Kameras.
+Für den Ton kommen die DSP-Treiber aus 3.4 (`patch-sound`, `tools/rib49/sound`), der Treiber für den Codec WM8958 ist der aus 4.9. Das Tonmodul von Android 8.1 läuft unverändert. Zwei Dinge waren anders:
+
+- In den Dateien aus Linux 3.16 sind die beiden Interrupts des DSP vertauscht. Er nahm Befehle an, aber keine seiner Antworten kam an.
+- 4.9 kürzt die Namen der Takte auf 15 Zeichen. Die des Tonbusses sind länger und wurden nicht gefunden. `patch-sound` erlaubt 31.
+
+`tools/rib-tone` prüft den Ton ohne Zuhörer: Das Telefon spielt 440 Hz und nimmt sich dabei mit dem eigenen Mikrofon auf. Je ein Lauf am 20.12.2026:
+
+| Pegel bei 440 Hz | 3.4.113 | 4.9.337 |
+| --- | --- | --- |
+| Stille | 1 | 0 |
+| Testton | 1135 | 1131 |
+
+Mit dem Ton wurde das Abbild zu groß für bootie (4.194.104 Byte). Es ist jetzt mit XZ statt gzip gepackt und hat 3.060.984 Byte.
+
+Es fehlen: die Kameras.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Inside the 4.9 tree: sound of the 3.4 port. The DSP drivers come from there,
+# the one for the codec chip WM8958 from 4.9.
+set -euo pipefail
+d=sound/soc/rib
+tmp=$(mktemp -d)
+cp -r /out/from34/sound/. "$tmp/"
+cp -r /rib49/sound/. "$tmp/"
+cp /rib34/rib_sound.c /rib34/rib_card.h "$tmp/"
+bash "$tmp/adapt" "$tmp"
+rm "$tmp/adapt"
+(cd "$tmp"; find . -type f) | while read -r f; do
+    mkdir -p "$d/$(dirname "$f")"
+    cmp -s "$tmp/$f" "$d/$f" || cp "$tmp/$f" "$d/$f"
+done
+grep -q SND_SOC_RIB sound/soc/Kconfig || perl -0pi -e 's/\nsource "sound\/soc\/codecs\/Kconfig"\n/\nconfig SND_SOC_RIB\n\tbool "Sound of the Palm Pre 3"\n\tdepends on RIB_MODEM\n\tselect SND_SOC_WM8994\n$&/ == 1 or die "sound Kconfig"' sound/soc/Kconfig
+grep -q SND_SOC_RIB sound/soc/Makefile || echo 'obj-$(CONFIG_SND_SOC_RIB)	+= rib/' >> sound/soc/Makefile
+# It cuts the names of clocks, and those for sound are longer than 15 letters.
+grep -q "MAX_CON_ID	32" drivers/clk/clkdev.c || perl -0pi -e 's/#define MAX_CON_ID\s+16/#define MAX_CON_ID	32/ == 1 or die "clock names"' drivers/clk/clkdev.c

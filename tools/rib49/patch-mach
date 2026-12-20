@@ -82,3 +82,8 @@ grep -q 'rib:' $f || perl -0pi -e 's/(\tdsb\t+@ Complete invalidations\n)/$1#ifd
 / == 1 or die "proc-v7"' $f
 f=arch/arm/include/asm/barrier.h
 grep -q 'rib:' $f || perl -0pi -e 's/(#define wmb\(\)\t\t)__arm_heavy_mb\(st\)/$1__arm_heavy_mb()	\/* rib: *\// == 1 or die "wmb"' $f
+
+# The two interrupts of the sound DSP are mixed up there, 3.4 and Palm's kernel
+# have them this way round.
+h=arch/arm/mach-msm/include/mach/irqs-7x30.h
+grep -q "INT_ADSP_A9_A11	INT_AD5A_MPROC_APPS_0" $h || perl -0pi -e 's/(#define INT_ADSP_A11) \t\tINT_AD5A_MPROC_APPS_0\n(#define INT_ADSP_A9_A11) \tINT_AD5A_MPROC_APPS_1\n/$2\tINT_AD5A_MPROC_APPS_0\n$1\tINT_AD5A_MPROC_APPS_1\n/ == 1 or die "DSP interrupts"' $h

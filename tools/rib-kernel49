@@ -50,6 +50,19 @@ cp kgsl.c kgsl_{trace,sharedmem,pwrctrl,pwrscale,mmu,gpummu,snapshot,events,debu
     adreno.c adreno_{ringbuffer,drawctxt,postmortem,snapshot,debugfs}.c adreno_a[23]xx{,_trace,_snapshot}.c *.h /old/drivers/base/genlock.c /new/
 cp /old/include/linux/{genlock,msm_kgsl}.h /new/compat/linux/
 cp /old/arch/arm/mach-msm/include/mach/kgsl.h /new/compat/mach/'
+# The drivers for the sound DSP, without those for single music formats.
+rm -rf "$out/from34/sound"
+mkdir -p "$out/from34/sound"
+docker run --rm --network none -v rib-k34n:/old:ro -v "$out/from34/sound:/new" webos-android:pre3 bash -ec '
+cd /old/arch/arm/mach-msm
+mkdir -p /new/compat/{mach/qdsp5v2,linux/mfd}
+cp qdsp5v2/{adsp,adsp_driver,adsp_info,afe,audio_interct,audio_dev_ctl,audpp,audpreproc,lpa,mi2s,snddev_icodec}.c qdsp5v2/{adsp,evlog}.h rib_decoders.h /new/
+cp /old/sound/soc/msm/msm7kv2-{dsp,pcm}.c /old/sound/soc/msm/msm7kv2-pcm.h /old/sound/soc/msm/msm7x30.c /new/
+cp include/mach/qdsp5v2/*.h /new/compat/mach/qdsp5v2/
+cp include/mach/{msm_adsp,debug_mm}.h /new/compat/mach/
+cp /old/include/linux/msm_{adsp,audio}.h /new/compat/linux/
+cp /old/include/linux/mfd/msm-adie-codec.h /new/compat/linux/mfd/
+sed -n "/define MSM_MAX_DEC_CNT/p;/^enum msm_adspdec_concurrency/,/^};/p;/^struct \(msm_adspdec_info\|dec_instance_table\|msm_adspdec_database\) /,/^};/p" include/mach/board.h > /new/compat/rib_adspdec.h'
 mkdir -p "$out/from34/input"
 docker run --rm --network none -v rib-k34n:/old:ro -v "$out/from34/input:/new" webos-android:pre3 bash -ec '
 cd /old
@@ -84,19 +97,20 @@ bash /rib49/patch-modem
 bash /rib49/patch-sleep
 bash /rib49/patch-wifi
 bash /rib49/patch-gpu
+bash /rib49/patch-sound
 bash /rib49/patch-android
 arm-linux-gnueabi-gcc -static -s -Os -Wall -o /init /rib49/init.c
 printf "dir /dev 0755 0 0\ndir /proc 0755 0 0\ndir /sys 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nfile /init /init 0755 0 0\n" > /ram.list
 mk allnoconfig > /out/config.log 2>&1 || { tail -20 /out/config.log; exit 1; }
 # Choices hide later options, so a second round may find more.
 for round in 1 2 3; do
-    cat /rib49/config /rib49/config-android | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
+    cat /rib49/config /rib49/config-sound /rib49/config-android | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
         sed -i "/^$k=/d; /^# $k is not set/d" .config
         if test "$v" = n; then echo "# $k is not set"; else echo "$k=$v"; fi >> .config
     done
     mk olddefconfig > /out/config.log 2>&1
 done
-cat /rib49/config /rib49/config-android | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
+cat /rib49/config /rib49/config-sound /rib49/config-android | grep -vE "^(#|$)" | while IFS="=" read -r k v; do
     if test "$v" = n; then
         if grep -q "^$k=" .config; then echo "still on: $k"; fi
     else grep -qxF "$k=$v" .config || echo "not set: $k=$v"; fi

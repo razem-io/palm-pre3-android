@@ -1,0 +1,73 @@
+#!/bin/bash
+# The sound drivers from Linux 3.4 in directory $1, changed for 4.9.
+set -euo pipefail
+cd "$1"
+rm -f compat/mach/vreg.h
+
+perl -0pi -e 's/(hlist_for_each_entry\(region_elt), node,/$1,/g == 3 or die "hlist";
+s/\tstruct hlist_node \*node;\n//g >= 2 or die "hlist node"' adsp_driver.c
+
+# The card has its own driver now. The chip may start later, then Linux tries
+# again.
+perl -0pi -e 's/codec->card->/codec->component.card->/g == 3 or die "mixer";
+s/static int __init msm_audio_init.*?(?=\nMODULE_DESCRIPTION)/static int rib_card_probe(struct platform_device *pdev)
+{
+	snd_soc_card_msm.dev = &pdev->dev;
+	return devm_snd_soc_register_card(&pdev->dev, &snd_soc_card_msm);
+}
+
+static struct platform_driver rib_card_driver = {
+	.probe	= rib_card_probe,
+	.driver	= { .name = "rib-sound", .pm = &snd_soc_pm_ops },
+};
+
+static int __init rib_card_init(void)
+{
+	platform_device_register_simple("rib-sound", -1, NULL, 0);
+	return platform_driver_register(&rib_card_driver);
+}
+device_initcall(rib_card_init);
+/s or die "card";
+s/static struct platform_device \*msm_audio_snd_device;\n// == 1 or die "card device"' msm7x30.c
+
+perl -0pi -e 's/struct snd_soc_pcm_runtime \*rtd = &snd_soc_card_msm.rtd\[stream\];/struct snd_soc_pcm_runtime *rtd;/ == 1 or die "runtime";
+s/(instantiated\)\n\t\treturn 0;\n)/$1\trtd = snd_soc_get_pcm_runtime(&snd_soc_card_msm,
+				      dev->capability & SNDDEV_CAP_RX ?
+				      "Playback" : "Record");
+	if (!rtd)
+		return -ENODEV;
+/ == 1 or die "runtime 2"' rib_card.h
+
+# The board file of 3.4 started this before the I2C bus, 4.9 does it after.
+perl -0pi -e 's/#include "devices.h"\n/#include "rib.h"
+
+static struct resource rib_adsp_res[] = { DEFINE_RES_IRQ(INT_ADSP_A9_A11) };
+static struct platform_device msm_adsp_device = {
+	.name = "msm_adsp", .id = -1,
+	.resource = rib_adsp_res, .num_resources = ARRAY_SIZE(rib_adsp_res),
+};
+static struct platform_device asoc_msm_pcm = { .name = "msm-dsp-audio" };
+static struct platform_device asoc_msm_dai1 = { .name = "msm-cpu-dai" };
+/ == 1 or die "devices";
+s/static struct resource rib_aux_pcm_res.*?};\n//s == 1 or die "aux";
+s/DEVICE\(rib_aux_pcm_dev.*?\n// == 1 or die "aux device";
+s/ &rib_aux_pcm_dev,// == 1 or die "aux device 2";
+s/void __init rib_sound_init\(void\)\n\{\n/static int __init rib_sound_init(void)
+{
+	static const unsigned int pins[] __initconst = {
+		RIB_PIN(WM8958_LDO1, 0, OUTPUT, PULL_DOWN, 2),
+		RIB_PIN(WM8958_LDO2, 0, OUTPUT, PULL_DOWN, 2),
+	};
+	struct i2c_adapter *bus = i2c_get_adapter(4);
+/ == 1 or die "init";
+s/\tgpio_tlmm_config.*?(?=\tif \(gpio_request)/\tif (!bus)
+		return -ENODEV;
+	rib_pins(pins, ARRAY_SIZE(pins));
+/s == 1 or die "pins";
+s/i2c_register_board_info\(4, rib_codec, ARRAY_SIZE\(rib_codec\)\);/if (!i2c_new_device(bus, rib_codec))
+		pr_err("rib: no sound chip\\n");
+	i2c_put_adapter(bus);/ == 1 or die "chip";
+s/\}\s*\z/\treturn 0;\n}\ndevice_initcall(rib_sound_init);\n/ == 1 or die "end"' rib_sound.c
+
+# Nobody tunes the sound of this phone while it plays.
+perl -0pi -e 's/[ \t]*acdb_rtc_set_err\(/\t\t\tMM_ERR("DSP refused the setting %x\\n", / >= 1 or die "tuning"' audpp.c audpreproc.c
