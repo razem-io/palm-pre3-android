@@ -18,6 +18,10 @@ on post-fs-data
     copy /wifi.conf /data/misc/wifi/wpa_supplicant.conf
     chown wifi wifi /data/misc/wifi/wpa_supplicant.conf
     chmod 0660 /data/misc/wifi/wpa_supplicant.conf
+    # Without this file Android 8 does not look for networks of older versions.
+    write /data/misc/wifi/networkHistory.txt ""
+    chown wifi wifi /data/misc/wifi/networkHistory.txt
+    chmod 0660 /data/misc/wifi/networkHistory.txt
     # Sound runs, but the speaker stays off until this file is gone.
     write /data/rib-mute 1
     # Compressed memory as a second, slower half.
