@@ -128,6 +128,9 @@ static int prepare81(int fd){
     memcpy(size,more,8);
     unsigned patch=strtoul(size,NULL,16);
     if(patch&&(bad=receive_body(fd,STORE81"/patch",patch,more+8)))return 20+bad;
+    /* Android keeps what it read from the manifests of its apps and compares only
+     * the times of the files, which are all 1970 here. It would never notice. */
+    nftw(STORE81"/data/system/package_cache",forget,16,FTW_DEPTH|FTW_PHYS|FTW_MOUNT);
     return assemble81();
 }
 static void android81(int fd){
