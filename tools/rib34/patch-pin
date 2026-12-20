@@ -1,0 +1,91 @@
+#!/bin/bash
+# Inside the 3.4 tree: hold the memory pages of pictures while the graphics chip
+# uses them. The driver only looked up where they are. Once Android moves pages
+# into compressed memory, the chip would show and overwrite foreign memory.
+set -euo pipefail
+f=drivers/gpu/msm/kgsl.c
+if ! grep -q 'rib:' $f; then
+perl -0pi -e '
+$new = q[/* rib: let go of the pages that memdesc_sg_virt() holds */
+static void rib_put_pages(struct scatterlist *sg, int sglen)
+{
+	int i;
+
+	if (!sg)
+		return;
+	for (i = 0; i < sglen; i++) {
+		struct page *page = sg_page(&sg[i]);
+
+		if (!page)
+			break;
+		set_page_dirty_lock(page);
+		put_page(page);
+	}
+	kgsl_sg_free(sg, sglen);
+}
+
+static int memdesc_sg_virt(struct kgsl_memdesc *memdesc,
+	unsigned long paddr, int size)
+{
+	int i = 0;
+	int sglen = PAGE_ALIGN(size) / PAGE_SIZE;
+
+	memdesc->sg = kgsl_sg_alloc(sglen);
+	if (memdesc->sg == NULL)
+		return -ENOMEM;
+	memdesc->sglen = sglen;
+	memdesc->sglen_alloc = sglen;
+	sg_init_table(memdesc->sg, sglen);
+
+	down_read(&current->mm->mmap_sem);
+	while (i < sglen) {
+		struct page *pages[16];
+		int k, n = get_user_pages(current, current->mm,
+				paddr + i * PAGE_SIZE, min(sglen - i, 16),
+				!(memdesc->flags & KGSL_MEMFLAGS_GPUREADONLY),
+				0, pages, NULL);
+
+		if (n <= 0)
+			break;
+		for (k = 0; k < n; k++, i++) {
+			void *p = kmap(pages[k]);
+
+			/* Fresh zeros may only be in the processor cache */
+			dmac_flush_range(p, p + PAGE_SIZE);
+			outer_flush_range(page_to_phys(pages[k]),
+				page_to_phys(pages[k]) + PAGE_SIZE);
+			kunmap(pages[k]);
+			sg_set_page(&memdesc->sg[i], pages[k], PAGE_SIZE, 0);
+		}
+	}
+	up_read(&current->mm->mmap_sem);
+	if (i == sglen)
+		return 0;
+	rib_put_pages(memdesc->sg, sglen);
+	memdesc->sg = NULL;
+	return -EINVAL;
+}
+];
+$a = s/static int memdesc_sg_virt\(.*?\n\}\n/$new/s;
+$b = s/(kgsl_mem_entry_destroy\(struct kref \*kref\)\n\{.*?refcount\);\n)/$1	struct scatterlist *held = NULL;
+	int held_len = 0;
+/s;
+$c = s/(\tkgsl_sharedmem_free\(&entry->memdesc\);\n)(\n\tswitch)/	if (entry->memtype == KGSL_MEM_ENTRY_ASHMEM ||
+	    entry->memtype == KGSL_MEM_ENTRY_USER) {
+		held = entry->memdesc.sg;
+		held_len = entry->memdesc.sglen;
+		entry->memdesc.sg = NULL;
+	}
+
+$1	rib_put_pages(held, held_len);
+$2/s;
+$d = s/(\nerror_attach:\n)/$1	if (entry->memtype == KGSL_MEM_ENTRY_ASHMEM ||
+	    entry->memtype == KGSL_MEM_ENTRY_USER)
+		rib_put_pages(entry->memdesc.sg, entry->memdesc.sglen);
+/;
+$e = s/(\nstatic void\s+kgsl_mem_entry_destroy|\nvoid\s+kgsl_mem_entry_destroy)/\nstatic void rib_put_pages(struct scatterlist *sg, int sglen);\n$1/;
+$g = s/(#include <linux\/mman.h>\n)/$1#include <linux\/highmem.h>\n#include <asm\/cacheflush.h>\n/;
+die "kgsl $a$b$c$d$e$g" unless "$a$b$c$d$e$g" eq "111111";
+' $f
+fi
+grep -q 'rib:' $f
