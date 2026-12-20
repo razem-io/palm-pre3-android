@@ -100,6 +100,65 @@ $q = s/\t\tmsmsdcc_handle_irq_data\(host, status, base\);\n/\t\tif (!host->settl
 			msmsdcc_request_end(host, host->curr.mrq);
 		}
 /;
+# The thread for the interrupts of the Wi-Fi chip runs on while the phone goes to
+# sleep. As in 3.4, a command still under way puts the sleep off.
+$r = s/static int\nmsmsdcc_suspend\(struct platform_device \*dev, pm_message_t state\)\n.*?(?=#else\n#define msmsdcc_suspend)/static int msmsdcc_suspend(struct device *dev)
+{
+	struct msmsdcc_host *host = mmc_priv(dev_get_drvdata(dev));
+	unsigned long flags;
+	int i, rc = -EBUSY;
+
+	for (i = 0; i < 50 && rc; i++) {
+		if (i)
+			msleep(1);
+		spin_lock_irqsave(&host->lock, flags);
+		if (!host->curr.mrq) {
+			msmsdcc_writel(host, 0, MMCIMASK0);
+			if (host->clks_on)
+				msmsdcc_disable_clocks(host, 0);
+			rc = 0;
+		}
+		spin_unlock_irqrestore(&host->lock, flags);
+	}
+	if (!rc && host->stat_irq)
+		disable_irq(host->stat_irq);
+	return rc;
+}
+
+static int msmsdcc_suspend_noirq(struct device *dev)
+{
+	struct msmsdcc_host *host = mmc_priv(dev_get_drvdata(dev));
+
+	return host->clks_on ? -EAGAIN : 0;
+}
+
+static int msmsdcc_resume(struct device *dev)
+{
+	struct msmsdcc_host *host = mmc_priv(dev_get_drvdata(dev));
+	unsigned long flags;
+
+	spin_lock_irqsave(&host->lock, flags);
+	msmsdcc_enable_clocks(host);
+	msmsdcc_writel(host, host->saved_irq0mask, MMCIMASK0);
+#if BUSCLK_PWRSAVE
+	if (!host->curr.mrq)
+		msmsdcc_disable_clocks(host, 1);
+#endif
+	spin_unlock_irqrestore(&host->lock, flags);
+	if (host->stat_irq)
+		enable_irq(host->stat_irq);
+	return 0;
+}
+
+static const struct dev_pm_ops msmsdcc_pm_ops = {
+	.suspend	= msmsdcc_suspend,
+	.suspend_noirq	= msmsdcc_suspend_noirq,
+	.resume		= msmsdcc_resume,
+};
+/s;
+$t = s/#else\n#define msmsdcc_suspend\t0\n#define msmsdcc_resume 0\n//;
+$u = s/\t\.suspend\t= msmsdcc_suspend,\n\t\.resume\t\t= msmsdcc_resume,\n(\t\.driver\t\t= \{\n)/$1\t\t.pm	= &msmsdcc_pm_ops,\n/;
+die "sdcc sleep $r $t $u" unless "$r$t$u" eq "111";
 die "sdcc $a $b $c $d $e $f $g $h $i $j $k $l $m $n $o $p $q" unless "$a$b$c$d$e$f$g$h$i$j$k$l$m$n$o$p$q" eq "11111122111111111";
 ' "$tmp/msm_sdcc.c"
 sed -i 's/^#define NR_SG.*/#define NR_SG\t\t128/' "$tmp/msm_sdcc.h"
