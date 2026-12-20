@@ -49,3 +49,8 @@ test "$(sed -n '/No need to reinitialize powered-resumed/,+1p' $f | grep -c 'if 
 f=arch/arm/mach-msm/devices-msm7x30.c
 grep -q SDC3_CLK $f || sed -i 's/^\tCLK_PCOM("sdc_pclk",\tSDC2_P_CLK,.*/&\n\tCLK_PCOM("sdc_clk",\tSDC3_CLK,\t"msm_sdcc.3", OFF),\n\tCLK_PCOM("sdc_pclk",\tSDC3_P_CLK,\t"msm_sdcc.3", OFF),/' $f
 grep -q SDC3_P_CLK $f
+# While Android starts, the waiting process may be interrupted for longer than
+# the 100 ms allowed here. It still goes on as soon as the chip is ready.
+f=drivers/net/wireless/ath/ath6kl/sdio.c
+sed -i 's/func->enable_timeout = 100;/func->enable_timeout = 1000;/' $f
+test "$(grep -c 'func->enable_timeout = 1000;' $f)" = 1
