@@ -70,3 +70,9 @@ PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Trebuchet Settings LatinIME \
 # Sounds of keys, lock, camera and battery.
 PRODUCT_COPY_FILES += $(foreach s,Dock Undock Effect_Tick KeypressDelete KeypressInvalid KeypressReturn KeypressSpacebar KeypressStandard Lock Unlock LowBattery Trusted VideoRecord VideoStop camera_click camera_focus,\
     frameworks/base/data/sounds/effects/ogg/$(s).ogg:system/media/audio/ui/$(s).ogg)
+
+# The tones LineageOS chooses at first, which are not part of it here.
+PRODUCT_COPY_FILES += \
+    frameworks/base/data/sounds/alarms/ogg/Hassium.ogg:system/media/audio/alarms/Hassium.ogg \
+    frameworks/base/data/sounds/notifications/ogg/Argon.ogg:system/media/audio/notifications/Argon.ogg \
+    frameworks/base/data/sounds/ringtones/ogg/Orion.ogg:system/media/audio/ringtones/Orion.ogg
