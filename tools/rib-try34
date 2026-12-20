@@ -14,7 +14,8 @@ restarts after the last line; with "follow" as the last line it stays up and
 takes further lines as they are added to FILE, until "end".
 
 "boot81" makes bootie start Android 8.1 from now on. It uses the files of the
-last --android81 session and replaces the kernel of Android 4.4 in /boot.
+last --android81 session and replaces the kernel of Android 4.4 in /boot. The
+kernel comes from RIB_K34 if that is set, so out/pre3/k49 installs Linux 4.9.
 
 "install" copies the running Android into its place on the internal storage,
 "compare" prints checksums of everything that must not change, "boot44" makes
@@ -225,8 +226,8 @@ def session(fd,steps):
                 ok=True
                 if word in ('boot44','boot81'):
                     ok=bool(until(lambda n,d:n=='line' and d.startswith(b'RIB34_SEND'),20))
-                    home_of={'boot44':'out/pre3/k34','boot81':'out/pre3/k34n'}[word]
-                    if ok: put(package((Path(home_of)/'Pre3-34-internal.uImage').read_bytes()))
+                    home=Path('out/pre3/k34' if word=='boot44' else os.environ.get('RIB_K34','out/pre3/k34n'))
+                    if ok: put(package((home/(('Pre3-49' if home.name=='k49' else 'Pre3-34')+'-internal.uImage')).read_bytes()))
                     started=True
                 end={'install':b'RIB34_INSTALL','compare':b'RIB34_DONE'}.get(word,b'RIB34_BOOT')
                 answer=ok and until(lambda n,d:n=='line' and d.startswith(end),240)

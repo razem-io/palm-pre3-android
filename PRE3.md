@@ -646,15 +646,24 @@ Der Touch-Chip sendet an Palms Touch-Programm wie unter 3.4: 11.572 Bytes ohne F
 
 Die Verbindung zum Modem (`patch-modem`, `tools/rib49/modem`) ist die der 3.4-Fassung: gemeinsamer Speicher, Kanäle, Funktionsaufrufe. Das Modem meldet seine Dienste an, und seine Uhr lässt sich lesen. Nach jedem Start steht sie wie unter 3.4 auf dem 6. Januar 2010, bis Android sie stellt. Die Dateien müssen in derselben Reihenfolge starten wie in 3.4, sonst stürzt der Kernel beim ersten Modem-Interrupt ab.
 
-Akkustand und Laden kommen aus `tools/rib34/rib_power.c`, gemeinsam mit 3.4. Werte und Laderegister sind gleich. Beim Test zog das Telefon noch mehr Strom, als das Kabel liefert; das tut es unter 3.4 in den ersten 20 Sekunden auch. Ein Anstieg des Akkustands unter 4.9 ist noch nicht gemessen.
+Akkustand und Laden kommen aus `tools/rib34/rib_power.c`, gemeinsam mit 3.4. Werte und Laderegister sind gleich. Beim Test zog das Telefon noch mehr Strom, als das Kabel liefert; das tut es unter 3.4 in den ersten 20 Sekunden auch. Danach fließen rund 100 mA in den Akku, der Akkustand steigt.
 
 Den Schlaf steuert `tools/rib49/modem/rib_sleep.c`. Das Modem schaltet den Prozessor ab und wieder ein, die Absprache ist die aus 3.4. Zustand sichern und zurückholen erledigt jetzt der allgemeine ARM-Code von Linux. `tools/rib49/sleep` ergänzt Interrupts, Pins und Zeitgeber. Zum Prüfen:
 
 - `echo 5 > /sys/kernel/debug/rib_rehearse` durchläuft fünfmal den Aufwachcode, ohne zu schlafen. Der Emulator macht das bei jedem Start.
 - `/sys/power/pm_test` probt die Stufen einzelner Treiber.
-- `echo 8 > /sys/module/rib_sleep/parameters/wake_after`, dann `echo mem > /sys/power/state`: Das Telefon schläft acht Sekunden.
+- `echo 8 > /sys/module/rib_sleep/parameters/wake_after`, dann `echo mem > /sys/power/state`: Das Telefon schläft höchstens acht Sekunden. Der Wert gilt nur für den nächsten Schlaf, ein Wecker kann ihn früher beenden.
 
-Geprüft sind Schlafzeiten von 3 bis 40 Sekunden. Arbeitsspeicher und Uhr stimmen danach. Interner Speicher, Display-Ansteuerung, Tasten und die Rettung bei einem Hänger laufen weiter, die USB-Verbindung bleibt nutzbar. Nicht geprüft sind das Wecken durch Einschalttaste oder Wecker, Stunden am Stück und der Verbrauch. Dem Modem muss der Kernel sagen, dass der Arbeitsspeicher seinen Inhalt behalten soll (`MEMORY_KEEPS_DATA`).
+Geprüft sind Schlafzeiten von 3 bis 40 Sekunden. Arbeitsspeicher und Uhr stimmen danach. Interner Speicher, Display-Ansteuerung, Tasten und die Rettung bei einem Hänger laufen weiter, die USB-Verbindung bleibt nutzbar. Nicht geprüft sind das Wecken durch die Einschalttaste, Stunden am Stück und der Verbrauch. Dem Modem muss der Kernel sagen, dass der Arbeitsspeicher seinen Inhalt behalten soll (`MEMORY_KEEPS_DATA`).
+
+Damit Android 8.1 von selbst schläft, waren vier Änderungen nötig. Ob etwas das Einschlafen verhindert hat, zeigen `naps` und `refused` neben `wake_after`.
+
+- 4.9 kennt den alten Schlafweg `earlysuspend` nicht mehr. Die Bibliothek `libsuspend` (`tools/rib81/prepare`) nimmt unter 3.4 weiter den alten und unter 4.9 den üblichen über `wakeup_count`. Beides ist geprüft.
+- Ein laufender Befehl an den WLAN-Chip brachte den Kernel beim Einschlafen zum Absturz. `patch-mmc` wartet jetzt auf sein Ende oder verschiebt den Schlaf.
+- Beim Trennen des WLANs fragte der Kernel Android nach Länderregeln und weckte es damit jedes Mal wieder. Die Anfrage (`CFG80211_CRDA_SUPPORT`) ist aus.
+- Wecker stellt der Kernel über die Uhr des Modems (`patch-modem`). Ein Kurzzeitwecker der Uhr-App über 50 Sekunden klingelte pünktlich, nachdem das Telefon bis dahin dreimal geschlafen hatte.
+
+Vorsicht beim Testen: Mit vollem Akku schläft das Telefon auch am USB-Kabel, dann stocken die Befehle. `echo rib-host > /sys/power/wake_lock` hält es wach.
 
 Der interne Speicher behält im Schlaf seinen Strom. Linux meldete ihn danach trotzdem wie einen neuen an, das dauerte eine halbe Sekunde. `patch-mmc` weckt ihn stattdessen in etwa 50 Millisekunden. Antwortet er nicht, folgt die volle Anmeldung; dieser Rückfallweg ist nicht geprüft.
 
@@ -692,6 +701,7 @@ Für den Ton kommen die DSP-Treiber aus 3.4 (`patch-sound`, `tools/rib49/sound`)
 
 - In den Dateien aus Linux 3.16 sind die beiden Interrupts des DSP vertauscht. Er nahm Befehle an, aber keine seiner Antworten kam an.
 - 4.9 kürzt die Namen der Takte auf 15 Zeichen. Die des Tonbusses sind länger und wurden nicht gefunden. `patch-sound` erlaubt 31.
+- Nach einem Neustart von Android lieferte das Mikrofon manchmal nur noch einen festen Wert, bis zum nächsten Schlaf. Der Codec-Treiber hatte sich ein Ausschalten der Takte gemerkt und später nachgeholt, als sie schon wieder gebraucht wurden. Nach der Korrektur waren 15 Aufnahmen über sechs Android-Neustarts und zwei Schlafphasen in Ordnung.
 
 `tools/rib-tone` prüft den Ton ohne Zuhörer: Das Telefon spielt 440 Hz und nimmt sich dabei mit dem eigenen Mikrofon auf. Je ein Lauf am 20.12.2026:
 
@@ -705,6 +715,10 @@ Mit dem Ton wurde das Abbild zu groß für bootie (4.194.104 Byte). Es ist jetzt
 Beide Kameras benutzen den Treiber aus 3.4 (`tools/rib34/rib_camera.c`). `patch-camera` ändert nur, woher er Strom, Takte und die Geschwindigkeit des Arbeitsspeichers bekommt. Geprüft am 20.12.2026: Die Testbilder der Sensoren (`/sys/module/rib_camera/parameters/pattern`) kommen in allen drei Auflösungen bitgenau so an wie unter 3.4.113. Vorschau und Foto mit der Rückkamera gehen in der Kamera-App.
 
 Damit sind alle Treiber der 3.4-Fassung nach 4.9 übertragen.
+
+Vergleich beider Kernel unter Android 8.1 am 20.12.2026: Sensoren, GPS-Suche (drinnen, ohne Satelliten), Mobilfunk-Schnittstellen, Laden, Uhr und Kameras verhalten sich gleich, auch nach mehreren Schlafphasen. Blättern nach sieben Schlafphasen: 715 Bilder, 19 ms in der Mitte. Die Lastanzeige liegt im Leerlauf bei 3 oder mehr, weil Threads der Modemverbindung ununterbrochen warten; unter 3.4 ist das ebenso. Nicht übertragen sind Teile, die Android 8.1 hier nicht benutzt: DSP-Decoder für einzelne Musikformate, UKW-Radio, `msm_mvs` und `rtc1`. Es fehlen noch der Blick auf das Display, ein echter Finger und die Einschalttaste.
+
+Fest installieren: in `--attach` den Schritt `boot81` mit `RIB_K34=out/pre3/k49` ausführen. Vorher muss das Android-Paket mit der neuen `libsuspend` auf dem Telefon sein, sonst schläft es unter 4.9 nie. Zurück zu 3.4 geht es mit demselben Schritt ohne `RIB_K34`.
 
 - Der Watchdog im Chip startet das Telefon nicht neu, sein Biss erreicht nur das Modem. Seine Vorwarnung kommt als schneller Interrupt (FIQ) auch bei gesperrten Interrupts durch, `rib_fiq.S` lässt dann das Modem neu starten. Ein absichtlicher Hänger endete nach 31 Sekunden von selbst. Vor `rib_map_io` wirkt das noch nicht.
 - Nach einem Hänger steht an `0x4fffffe0` „FIQ!“, dahinter die Stelle im Kernel.
