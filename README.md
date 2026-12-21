@@ -2,13 +2,13 @@
 
 LineageOS 15.1 (Android 8.1) running from the internal storage of the HP Pre 3, on a Linux 4.9 kernel and the free Mesa graphics driver. The phone shipped with webOS 2.2.4 and a Linux 2.6.32 kernel.
 
-> **Status: work in progress.** The system runs on one phone every day, but there is no release and no tested one-step installer yet. The tools below are developer tools. Do not use them on a phone whose data you have not backed up.
+> **Status: work in progress.** The system runs on one phone every day. Install, backup and restore scripts exist and have been tested on that one phone; see [INSTALL.md](INSTALL.md). Do not use them on a phone whose data you have not backed up.
 
 ## What works
 
 | Area | State |
 |---|---|
-| Boot | Android 8.1 boots from internal storage without a computer. After three unfinished starts the phone falls back to a minimal Android 4.1.2 by itself. |
+| Boot | Android 8.1 boots from internal storage without a computer. After three unfinished starts the phone goes back to the bootloader, from where the installer or the restore can run again. |
 | Kernel | Android common kernel 4.9.337 with MSM7x30 support ported from Linux 3.16 and the Palm 3.4 drivers. A 3.4.113 kernel stays available as a fallback. |
 | Graphics | Mesa 26.3.2 freedreno (Adreno 205) with an own KGSL backend and kernel fences. It draws 60 frames per second, scrolling takes about 11 ms per frame. The proprietary Adreno driver used to need 20 ms. |
 | Display, touch, keyboard | All work, including the slider and the keyboard light. |
@@ -66,11 +66,11 @@ tools/rib81/build systemimage
 tools/rib81/pack full            # Android package, about 310 MB
 ```
 
-Installation currently goes through `tools/rib-try34` from the bootloader, step by step, as described in `PRE3.md`. An English installation guide and a single install script will follow together with the first release. So will scripts to back up and restore webOS.
+To install, follow [INSTALL.md](INSTALL.md): `tools/pre3-backup`, then `tools/pre3-install`, and `tools/pre3-restore` to go back to webOS. During development `tools/rib-try34` starts and updates the system step by step, as described in `PRE3.md`.
 
 ## Backups and webOS
 
-Back up the phone before you change anything. `tools/pre3-backup` stores the apps, their state, `/boot` and a raw image of the internal storage in `backups/`. These files can contain credentials, personal data and device keys: never publish them. A webOS Doctor can restore the factory system, but not your apps and settings.
+Back up the phone before you change anything. `tools/pre3-backup` stores the apps, their state, `/boot` and a raw image of the internal storage in `backups/`. These files can contain credentials, personal data and device keys: never publish them. `tools/pre3-restore` writes webOS back from that backup, with your apps and settings. A webOS Doctor can restore the factory system, but not your apps and settings.
 
 ## Not included
 
@@ -81,7 +81,7 @@ Some files are not in this repository and never will be:
 - webOS system files
 - backups
 
-The build scripts take them from the user's own phone or backup.
+The Android package holds empty files in their places. The installer takes the real ones from HP's webOS Doctor, which each user downloads, and the Wi-Fi calibration from the user's own phone (`tools/pre3vendor.py`, `tools/rib81/vendor.list`).
 
 ## License
 

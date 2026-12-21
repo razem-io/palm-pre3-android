@@ -94,9 +94,9 @@ system_img = work / 'system.img'
 
 def unpack_system():
     if not system_img.exists():
-        docker('webos-android:a81', 'rm -rf /w/x; unsquashfs -d /w/x /p/payload system.img >/dev/null; '
+        docker('webos-android:pre3', 'rm -rf /w/x; unsquashfs -d /w/x /p/payload system.img >/dev/null; '
                'mv /w/x/system.img /w/system.img; rm -rf /w/x',
-               f'{args.package.resolve()}:/p/payload:ro', f'{work}:/w', amd64=True)
+               f'{args.package.resolve()}:/p/payload:ro', f'{work}:/w')
 
 
 # Palm's files, and the Wi-Fi calibration that webOS computed at its start.
