@@ -117,4 +117,10 @@ test "$(cat $p/Android.bp $p/autosuspend_ops.h $p/autosuspend.c | grep -c earlys
 # phone for that every half minute; now it searches as soon as the phone is awake.
 w=/a/frameworks/opt/net/wifi/service/java/com/android/server/wifi/scanner/WificondScannerImpl.java
 sed -i "/mBackgroundScanPeriodPending = false;/{n;s/ELAPSED_REALTIME_WAKEUP,/ELAPSED_REALTIME,  \/\/ rib: no wakeup/}" $w
-grep -q "rib: no wakeup" $w'
+grep -q "rib: no wakeup" $w
+# The keyboard of the Pre 3 is built in and brings its own German layout
+# (tools/rib-keys). Android asked for a layout anyway; now only for keyboards
+# that are plugged in.
+k=/a/frameworks/base/services/core/java/com/android/server/input/InputManagerService.java
+perl -0pi -e "s/if \(layout == null\) \{(\s*keyboardsMissingLayout\.add)/if (layout == null \&\& inputDevice.isExternal()) {  \/\/ rib: built in\$1/" $k
+grep -q "rib: built in" $k'

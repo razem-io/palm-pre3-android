@@ -25,6 +25,7 @@ import argparse, hashlib, os, re, shutil, subprocess as sp, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pre3lib as p
+import pre3vendor
 from pre3lib import MiB, say
 
 # Where the installed system expects its parts (tools/rib34/layout.h).
@@ -39,6 +40,10 @@ BOOT = (1067648, 65536)
 a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 a.add_argument('backup', type=Path)
 a.add_argument('--package', type=Path, default=p.ROOT / 'out/pre3/k81/payload', help='Android package (tools/rib81/pack full)')
+a.add_argument('--doctor', type=Path, default=p.ROOT / 'backups/recovery/webosdoctorp224mantawr.jar',
+               help="HP's webOS Doctor 2.2.4 for the Pre 3, for Palm's files")
+a.add_argument('--board', type=Path, help='Wi-Fi calibration saved from this phone under webOS '
+               '(/lib/firmware/ath6k/token_bdata.SD32.bin), when webOS no longer runs')
 a.add_argument('--kernel', type=Path, default=p.ROOT / 'out/pre3/k49/Pre3-49-internal.uImage', help='kernel for /boot')
 a.add_argument('--image', default=p.SETUP_IMAGE, help='setup image for bootie')
 a.add_argument('--yes', action='store_true', help='do not ask before writing')
@@ -50,6 +55,9 @@ work = p.ROOT / 'out/pre3/install'
 work.mkdir(parents=True, exist_ok=True)
 if (args.package.parent / 'patch').exists() and args.package == p.ROOT / 'out/pre3/k81/payload':
     sys.exit('There are changes outside the package (out/pre3/k81/patch): run tools/rib81/pack full first.')
+if not args.doctor.exists():
+    sys.exit(f'Palm\'s files come from the webOS Doctor for the Pre 3 (webosdoctorp224mantawr.jar). '
+             f'Give its place with --doctor, {args.doctor} does not exist.')
 kernel = args.kernel.read_bytes()
 if kernel[:4] != b'\x27\x05\x19\x56' or b'Pre3-4.9-internal' not in kernel[:64]:
     sys.exit(f'{args.kernel} is not the kernel of the installed system')
@@ -78,16 +86,54 @@ def docker(image, script, *volumes, amd64=False):
 
 # 1. The data area: a file system with Android 8.1 in the folder android81.
 say('building the data area')
-pkg_sha = hashlib.sha256(args.package.read_bytes()).hexdigest() + ' whole'
+pkg_sha = hashlib.sha256(args.package.read_bytes()).hexdigest()
 data_img = work / 'data.img'
 stamp = work / 'data.stamp'
-if not data_img.exists() or not stamp.exists() or stamp.read_text() != pkg_sha:
+system_img = work / 'system.img'
+
+
+def unpack_system():
+    if not system_img.exists():
+        docker('webos-android:a81', 'rm -rf /w/x; unsquashfs -d /w/x /p/payload system.img >/dev/null; '
+               'mv /w/x/system.img /w/system.img; rm -rf /w/x',
+               f'{args.package.resolve()}:/p/payload:ro', f'{work}:/w', amd64=True)
+
+
+# Palm's files, and the Wi-Fi calibration that webOS computed at its start.
+vendor = work / 'vendor'
+vendor_key = work / 'vendor.key'
+board_raw = args.board.read_bytes() if args.board else None
+if not board_raw and not args.test_disk and p.usb().startswith('0830:8052'):
+    board_raw = sp.run([p.NOVACOM, 'run', 'file:///bin/sh'], input=f'cat {pre3vendor.WEBOS_BOARD}\n'.encode(),
+                       capture_output=True, timeout=20).stdout
+    if len(board_raw) != 1792:
+        say('webOS gives no Wi-Fi calibration; is developer mode on?')
+        board_raw = None
+board_key = hashlib.sha256(board_raw).hexdigest() if board_raw else 'generic'
+if not vendor_key.exists() or (board_raw and vendor_key.read_text() != board_key):
+    unpack_system()
+    docker('webos-android:pre3', 'for f in usr/keylayout/Generic.kl usr/keychars/Generic.kcm; do '
+           'debugfs -R "dump /$f /w/$(basename $f)" /w/system.img 2>/dev/null; done', f'{work}:/w')
+    vendor_key.unlink(missing_ok=True)
+    shutil.rmtree(vendor, ignore_errors=True)
+    source = pre3vendor.gather(args.doctor, vendor, (work / 'Generic.kl').read_text(),
+                               (work / 'Generic.kcm').read_text(), board_raw)
+    say(f"Palm's files gathered, Wi-Fi calibration from {source}")
+    vendor_key.write_text(board_key)
+elif vendor_key.read_text() == 'generic':
+    say("Wi-Fi calibration: Palm's generic values (start from webOS with developer mode for this phone's own)")
+h = hashlib.sha256(pkg_sha.encode())
+for f in sorted(vendor.rglob('*')):
+    if f.is_file():
+        h.update(str(f.relative_to(vendor)).encode() + b'\0' + f.read_bytes())
+want_stamp = h.hexdigest()
+if not data_img.exists() or not stamp.exists() or stamp.read_text() != want_stamp:
     stamp.unlink(missing_ok=True)
-    docker('webos-android:a81', 'rm -rf /w/x; unsquashfs -d /w/x /p/payload system.img >/dev/null; '
-           'mv /w/x/system.img /w/system.img; rm -rf /w/x',
-           f'{args.package.resolve()}:/p/payload:ro', f'{work}:/w', amd64=True)
-    system_sha = hashlib.sha256((work / 'system.img').read_bytes()).hexdigest()
-    size = (work / 'system.img').stat().st_size
+    unpack_system()
+    # As prepare81 does: the package's checksum, so that a later update over
+    # USB sends only what changed.
+    system_sha = pkg_sha
+    size = system_img.stat().st_size
     # ext3 also lists its indirect blocks: one for blocks 12 to 1035, then one
     # more for each further 1024 and one above those.
     n = size // 4096
@@ -95,6 +141,8 @@ if not data_img.exists() or not stamp.exists() or stamp.read_text() != pkg_sha:
     out = docker('webos-android:pre3', f'''
 mkdir -p /s/android81/data /s/android81/cache
 cp /w/system.img /s/android81/system.img
+cp -r /w/vendor /s/android81/vendor
+find /s/android81/vendor -type d -exec chmod 0755 {{}} +
 printf %s {system_sha} > /s/android81/system.sha
 chmod 0711 /s/android81; chmod 0400 /s/android81/system.img; chmod 0600 /s/android81/system.sha
 chown 1000:1000 /s/android81/data; chmod 0771 /s/android81/data
@@ -110,8 +158,10 @@ e2fsck -fn /w/data.img >/dev/null
 dumpe2fs /w/data.img 2>/dev/null | sed -n "s/^  Free blocks: //p"
 ''', f'{work}:/w')
     (work / 'data.free').write_text(out)
-    (work / 'system.img').unlink()
-    stamp.write_text(pkg_sha)
+    stamp.write_text(want_stamp)
+system_img.unlink(missing_ok=True)
+for f in ('Generic.kl', 'Generic.kcm'):
+    (work / f).unlink(missing_ok=True)
 
 # Blocks of 4 KiB that the file system does not use: what lies there does not matter.
 free = set()

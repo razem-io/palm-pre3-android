@@ -11,12 +11,19 @@ static int loop_mount(const char *dev,const char *file,const char *at){
 }
 /* Changed files lie over those of the large package, so it is not sent again. */
 #define PATCH "/patch"
+/* Palm's files and the phone's own calibration are not part of the package:
+ * the installer gathers them on the owner's computer into STORE81/vendor, and
+ * they cover the empty files that the package holds at their places. */
+#define VENDOR STORE81"/vendor"
+static const char *covering=PATCH;
 static int cover(const char *p,const struct stat *s,int type,struct FTW *w){
     char to[600];
     (void)s;(void)w;
     if(type!=FTW_F)return 0;
-    snprintf(to,sizeof to,"/system%s",p+strlen(PATCH));
-    return mount(p,to,NULL,MS_BIND,NULL);
+    snprintf(to,sizeof to,"/system%s",p+strlen(covering));
+    /* A bind keeps nosuid from the data area; then init may not start rib-ld
+     * in its own domain. Read-only like the rest of /system instead. */
+    return mount(p,to,NULL,MS_BIND,NULL)||mount(NULL,to,NULL,MS_REMOUNT|MS_BIND|MS_RDONLY|MS_NODEV,NULL);
 }
 static int same_package(const char *hex){
     char have[65]="";
@@ -62,6 +69,9 @@ static int store81(void){
 static int assemble81(void){
     mkdir("/system",0755);
     if(map_file("rib-system",SYSTEM81)||mount("/dev/block/rib-system","/system","ext4",MS_RDONLY|MS_NODEV|MS_NOATIME,NULL))return 8;
+    covering=VENDOR;
+    if(!access(VENDOR,F_OK)&&nftw(VENDOR,cover,16,FTW_PHYS))return 31;
+    covering=PATCH;
     if(!access(STORE81"/patch",F_OK)&&(loop_mount("/dev/loop0",STORE81"/patch",PATCH)||nftw(PATCH,cover,16,FTW_PHYS)))return 30;
     if(copy("/system/rib/root","/"))return 8;
     /* The packer gives rights only to files at their usual places. */

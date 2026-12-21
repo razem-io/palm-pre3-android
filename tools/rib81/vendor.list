@@ -1,0 +1,45 @@
+# Files that the Android package for the Pre 3 holds only as empty files.
+# tools/pre3vendor.py gathers them on the owner's computer, from HP's webOS
+# Doctor for the Pre 3 and from the phone itself, and the installer puts them
+# into the data area (android81/vendor). The kernel lays them over the empty
+# files at every start (android81.h). Nothing listed here is ever published.
+#
+# PATH IN /system          SOURCE: a path in the Doctor's webOS, "board" or "keys"
+rib/lib/libPmLogLib.so                   usr/lib/libPmLogLib.so
+rib/lib/libc.so.6                        lib/libc.so.6
+rib/lib/libcjson.so                      usr/lib/libcjson.so
+rib/lib/libcommonservices.so             usr/lib/libcommonservices.so
+rib/lib/libcrypto.so.0.9.8               usr/lib/libcrypto.so.0.9.8
+rib/lib/libdl.so.2                       lib/libdl.so.2
+rib/lib/libgcc_s.so.1                    lib/libgcc_s.so.1
+rib/lib/libglib-2.0.so.0                 usr/lib/libglib-2.0.so.0
+rib/lib/libgoodfork.so.0                 usr/lib/libgoodfork.so.0
+rib/lib/libgthread-2.0.so.0              usr/lib/libgthread-2.0.so.0
+rib/lib/libhid.so                        usr/lib/libhid.so
+rib/lib/libhidtouchpanel.so              usr/lib/libhidtouchpanel.so
+rib/lib/libhostap.so                     usr/lib/libhostap.so
+rib/lib/libluna-prefs.so                 usr/lib/libluna-prefs.so
+rib/lib/liblunaservice.so                usr/lib/liblunaservice.so
+rib/lib/libm.so.6                        lib/libm.so.6
+rib/lib/libmjson.so                      usr/lib/libmjson.so
+rib/lib/libpmmultitouch.so               usr/lib/libpmmultitouch.so
+rib/lib/libpthread.so.0                  lib/libpthread.so.0
+rib/lib/librdx.so.0                      usr/lib/librdx.so.0
+rib/lib/librt.so.1                       lib/librt.so.1
+rib/lib/libsqlite3.so.0                  usr/lib/libsqlite3.so.0
+rib/lib/libssl.so.0.9.8                  usr/lib/libssl.so.0.9.8
+rib/lib/libstdc++.so.6                   usr/lib/libstdc++.so.6
+rib/lib/libusd.so                        usr/lib/libusd.so
+rib/lib/libusf.so                        usr/lib/libusf.so
+rib/lib/libwps.so                        usr/lib/libwps.so
+rib/lib/libxml2.so.2                     usr/lib/libxml2.so.2
+bin/rib-ld                               lib/ld-linux.so.3
+rib/panel.xml                            etc/hidd/HidTouchpanel_evt1.xml
+etc/firmware/yamato_pm4.fw               lib/firmware/yamato_pm4.fw
+etc/firmware/yamato_pfp.fw               lib/firmware/yamato_pfp.fw
+etc/firmware/ath6k/AR6003/hw2.1.1/athwlan.bin     lib/firmware/ath6k/hw2.1.1/athwlan.bin
+etc/firmware/ath6k/AR6003/hw2.1.1/data.patch.bin  lib/firmware/ath6k/hw2.1.1/data.patch.bin
+etc/firmware/ath6k/AR6003/hw2.1.1/bdata.bin       board
+usr/keylayout/rib-keypad.kl              keys
+usr/keylayout/gpio-keys.kl               keys
+usr/keychars/rib-keypad.kcm              keys

@@ -3,7 +3,9 @@
 # If only the contents of a few files changed since the last payload, it stays
 # and they go to out/pre3/k81/patch, which is much faster to send. "pack full"
 # makes a new payload in any case.
-# Palm's and Qualcomm's files come from this phone and stay out of git.
+# Palm's files and the phone's Wi-Fi calibration are not in the package, only
+# empty files at their places (rib81/vendor.list): pre3-install gathers them on
+# the owner's computer. The package itself can be published.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 out=$PWD/out/pre3/k81
@@ -14,33 +16,20 @@ mkdir /t; cp -a $p/system /t/system; cd /t/system
 mkdir -p rib/root lib/egl lib/hw usr/idc usr/keylayout usr/keychars
 # Too large for this phone or without a use on it.
 while read -r d; do case $d in ""|"#"*) ;; *) rm -rf $d;; esac; done < /src/rib81/leave-out
-a=/guest/adreno
-cp $a/libgsl.so vendor/lib/
-cp $a/libsc-a2xx.so lib/  # opened by this path
-cp $a/lib{EGL,GLESv1_CM,GLESv2}_adreno200.so $a/eglsubAndroid.so lib/egl/  # the libraries know this path
 # The free graphics driver (tools/mesa/build-android). Android looks in
-# vendor/lib/egl first, so it wins over the Adreno files; its common part is
-# found through /system/lib/egl. /data/rib-adreno brings Adreno back.
+# vendor/lib/egl first; its common part is found through /system/lib/egl.
 m=/guest/mesa/android/egl
-mkdir -p vendor/lib/egl rib/no-egl
+mkdir -p vendor/lib/egl
 cp $m/lib{EGL,GLESv1_CM,GLESv2}_mesa.so vendor/lib/egl/
 cp $m/libgallium_dri.so lib/egl/
-tar -xOf /guest/api19/files.tar $(tar -tf /guest/api19/files.tar | grep "lib/libstlport.so$") > vendor/lib/libstlport.so
-mkdir -p etc/firmware
-cp $a/yamato_p{m4,fp}.fw etc/firmware/
-fw=etc/firmware/ath6k/AR6003/hw2.1.1
-mkdir -p $fw
-cp /guest/stock/lib/firmware/ath6k/hw2.1.1/{athwlan,data.patch}.bin $fw/
-cp /guest/ath-ram.bin $fw/bdata.bin
-cp -R /guest/rib/{lib,touch,panel.xml} rib/
-# Only programs in bin may be started, see -android-fs-config.
-cp /guest/rib/ld bin/rib-ld
+# Our own programs for the touch screen; the libraries of Palm come from vendor.list.
+mkdir -p rib/lib
+cp /guest/rib/touch rib/
+cp /guest/rib/lib/rib-signal.so rib/lib/
 cp /src/rib81/rib-setup.sh rib/
 printf "device.internal = 1\ntouch.deviceType = touchScreen\ntouch.orientationAware = 1\n" > usr/idc/Rib_Panel.idc
-# Android 8 refuses the whole file because of a flag it no longer knows.
-for k in rib-keypad gpio-keys; do sed -E "s/[[:space:]]+WAKE(_DROPPED)?([[:space:]]|\$)/ /g" /guest/$k.kl > usr/keylayout/$k.kl; done
-! grep -E "^key.*WAKE" usr/keylayout/rib-keypad.kl usr/keylayout/gpio-keys.kl | grep -vE "[[:space:]](WAKEUP|SOFT_WAKE)[[:space:]]*\$"
-cp /guest/rib-keypad.kcm usr/keychars/
+# Empty files where the copies of the owner go, see pre3vendor.py.
+grep -v "^#" /src/rib81/vendor.list | while read -r f s; do [ -n "$f" ] || continue; mkdir -p "$(dirname "$f")"; : > "$f"; done
 cp /a/frameworks/av/media/libstagefright/data/media_codecs_google_{audio,video}.xml vendor/etc/
 printf "<MediaCodecs>\n<Include href=\"media_codecs_google_audio.xml\"/>\n<Include href=\"media_codecs_google_video.xml\"/>\n</MediaCodecs>\n" > vendor/etc/media_codecs.xml
 mkdir -p vendor/etc/wifi
