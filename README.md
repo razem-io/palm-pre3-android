@@ -4,6 +4,20 @@ LineageOS 15.1 (Android 8.1) running from the internal storage of the HP Pre 3, 
 
 > **Status: work in progress.** The system runs on one phone every day. Install, backup and restore scripts exist and have been tested on that one phone; see [INSTALL.md](INSTALL.md). Do not use them on a phone whose data you have not backed up.
 
+## Screenshots
+
+Taken on the phone itself. The status bar shows fixed demo values (12:00, Wi-Fi, full battery).
+
+| Home screen | Apps | Phone status | Kernel |
+|---|---|---|---|
+| <img src="docs/screens/home.png" width="200" alt="Android 8.1 home screen on the Pre 3"> | <img src="docs/screens/apps.png" width="200" alt="App drawer"> | <img src="docs/screens/about.png" width="200" alt="Settings: model Pre 3, Android 8.1.0, LineageOS 15.1"> | <img src="docs/screens/kernel.png" width="200" alt="Settings: kernel 4.9.337-rib"> |
+
+| Browser | Scrolling a web page | Scrolling settings | Calculator |
+|---|---|---|---|
+| <img src="docs/screens/browser.png" width="200" alt="Browser showing the Wikipedia article about the HP Pre 3"> | <img src="docs/screens/browser-scroll.gif" width="200" alt="Scrolling the Wikipedia article in the browser"> | <img src="docs/screens/settings-scroll.gif" width="200" alt="Scrolling through Settings"> | <img src="docs/screens/calculator.gif" width="200" alt="Opening the calculator from the app drawer and computing 12×3"> |
+
+The recordings have 10 to 15 frames per second at half resolution, so they look less smooth than the phone itself. The browser scrolls more slowly than the rest of the system. They were made with [tools/rib-fbrec.c](tools/rib-fbrec.c), which reads the screen directly because the port has no video encoder for Android's `screenrecord`.
+
 ## What works
 
 | Area | State |
