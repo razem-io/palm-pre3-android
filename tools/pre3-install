@@ -78,7 +78,7 @@ def docker(image, script, *volumes, amd64=False):
 
 # 1. The data area: a file system with Android 8.1 in the folder android81.
 say('building the data area')
-pkg_sha = hashlib.sha256(args.package.read_bytes()).hexdigest()
+pkg_sha = hashlib.sha256(args.package.read_bytes()).hexdigest() + ' whole'
 data_img = work / 'data.img'
 stamp = work / 'data.stamp'
 if not data_img.exists() or not stamp.exists() or stamp.read_text() != pkg_sha:
@@ -87,6 +87,11 @@ if not data_img.exists() or not stamp.exists() or stamp.read_text() != pkg_sha:
            'mv /w/x/system.img /w/system.img; rm -rf /w/x',
            f'{args.package.resolve()}:/p/payload:ro', f'{work}:/w', amd64=True)
     system_sha = hashlib.sha256((work / 'system.img').read_bytes()).hexdigest()
+    size = (work / 'system.img').stat().st_size
+    # ext3 also lists its indirect blocks: one for blocks 12 to 1035, then one
+    # more for each further 1024 and one above those.
+    n = size // 4096
+    whole = n + (n > 12) + ((n > 1036) and 1 + -(-(n - 1036) // 1024))
     out = docker('webos-android:pre3', f'''
 mkdir -p /s/android81/data /s/android81/cache
 cp /w/system.img /s/android81/system.img
@@ -96,6 +101,11 @@ chown 1000:1000 /s/android81/data; chmod 0771 /s/android81/data
 chown 1000:2001 /s/android81/cache; chmod 0770 /s/android81/cache
 rm -f /w/data.img; truncate -s {DATA_SIZE * 512} /w/data.img
 mke2fs -F -q -t ext3 -I 256 -b 4096 -i 32768 -m 1 -L ribdata -E root_owner=0:0 -d /s /w/data.img
+# mke2fs leaves zero blocks out, but the kernel maps system.img block by block
+# onto the storage and refuses holes: give every block a place.
+debugfs -w -R "fallocate /android81/system.img 0 $(( {size} / 4096 - 1 ))" /w/data.img 2>/dev/null
+blocks=$(debugfs -R "blocks /android81/system.img" /w/data.img 2>/dev/null | wc -w)
+test "$blocks" -eq {whole} || {{ echo "system.img has $blocks blocks" >&2; exit 1; }}
 e2fsck -fn /w/data.img >/dev/null
 dumpe2fs /w/data.img 2>/dev/null | sed -n "s/^  Free blocks: //p"
 ''', f'{work}:/w')

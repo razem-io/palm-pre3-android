@@ -253,13 +253,21 @@ def to_bootie(wait=120):
             while row is not None and not row.startswith('RIB34_HELLO'):
                 row = line.line(5)
             if row:
+                line.put(b'recover\n')
+                row = line.line(20)
+                while row is not None and not row.startswith('RIB34_RECOVER'):
+                    row = line.line(20)
                 break
         else:
-            raise RuntimeError('Android does not answer over USB')
-        line.put(b'recover\n')
-        row = line.line(20)
-        while row is not None and not row.startswith('RIB34_RECOVER'):
-            row = line.line(20)
+            # It may be the setup image, still waiting for commands.
+            try:
+                s = Setup(fd)
+                s.who()
+            except Exception:
+                raise RuntimeError('Android does not answer over USB') from None
+            say('the setup image runs: back to bootie')
+            s.bye('bootie')
+            row = 'setup'
         os.close(fd)
         if row is None:
             raise RuntimeError('Android did not take the request to restart into bootie')

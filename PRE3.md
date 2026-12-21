@@ -46,7 +46,9 @@ Nach einem abgebrochenen ersten Lauf war der Anfang des Medienbereichs schon zur
 
 Das installierte System erkannte das Telefon bisher nur an der Prüfsumme seiner LVM-Metadaten (`LVM_SHA`). Andere Telefone bekommen vom Installer im Sektor `SLOT_START+2` die Marke `RIBLAYT1` mit der Prüfsumme ihrer Metadaten, nachdem er die Lage des Medienbereichs aus der Sicherung gelesen hat. Ohne Android 4.1.2 startet das Telefon nach drei unfertigen Starts in bootie statt in 4.1.2.
 
-Geprüft am 20.12.2026 nur gegen eine Kopie der Sicherung: Danach waren beide Dateisysteme fehlerfrei, `system.img` passte zu `system.sha`, die Marke stimmte, und außerhalb von `/boot` und dem Medienbereich war kein Byte anders. `tools/pre3-restore` machte die Kopie danach wieder Byte für Byte gleich der Sicherung. Auf dem Telefon ist das noch nicht gelaufen.
+Geprüft am 20.12.2026 nur gegen eine Kopie der Sicherung: Danach waren beide Dateisysteme fehlerfrei, `system.img` passte zu `system.sha`, die Marke stimmte, und außerhalb von `/boot` und dem Medienbereich war kein Byte anders. `tools/pre3-restore` machte die Kopie danach wieder Byte für Byte gleich der Sicherung.
+
+Am 21.12.2026 auf dem Telefon gelaufen, von webOS aus (dafür muss in webOS der Entwicklermodus an sein, sonst Lautstärke hoch beim Einschalten für bootie). Der erste Lauf schrieb alles, aber Android brach in Schritt 8 ab (`RIB34_BACK step 8 errno=2`) und ging nach bootie: `mke2fs -d` legt Nullblöcke von `system.img` nicht an, der Kernel bildet die Datei aber Block für Block auf den Speicher ab und lehnt Lücken ab. Jetzt füllt `debugfs fallocate` die Lücken, und der Installer prüft die Blockzahl einschließlich der indirekten Blöcke von ext3 (170408 für 170240 Datenblöcke). Der zweite Lauf schrieb nur noch 106 MiB, und Android 8.1 startete mit Kernel #110 bis `sys.boot_completed=1`. Ein noch laufendes Setup-Abbild schickt der Installer jetzt selbst zurück nach bootie.
 
 Vorsicht: Ein aus dem RAM gestarteter Kernel startet nach 130 Sekunden neu, wenn das Programm sich nicht über `rib_test` (`alive`) meldet.
 
