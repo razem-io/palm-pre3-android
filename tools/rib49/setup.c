@@ -8,6 +8,7 @@
  *   sink COUNT SHA         COUNT sectors follow and are only checked
  *   zero AT COUNT          write zeros where the storage is not zero yet
  *   read AT COUNT          COUNT sectors to the host
+ *   log                    kernel messages, also those of earlier starts
  *   restart | bootie       start again, normally or into bootie
  *
  * Numbers count sectors of 512 bytes. Every answer starts with SETUP_. The
@@ -16,6 +17,8 @@
  * Built with -DHOST_TEST it runs on a computer instead: the line is
  * stdin/stdout, the storage a file, and the lock is checked here. */
 #define _GNU_SOURCE
+/* The storage is larger than 2 GiB. */
+#define _FILE_OFFSET_BITS 64
 #define SHA_ONLY
 #include <errno.h>
 #include <fcntl.h>
@@ -314,7 +317,16 @@ static void command(char *s)
 			put((char *)data, b * 512);
 		}
 	}
-	else if (!strcmp(s, "restart") || !strcmp(s, "bootie")) {
+	else if (!strcmp(s, "log")) {
+		int f = open("/sys/kernel/debug/rib_klog", O_RDONLY | O_CLOEXEC);
+		ssize_t n = f < 0 ? 0 : read(f, data, sizeof data);
+		if (f >= 0)
+			close(f);
+		if (n < 0)
+			n = 0;
+		say("SETUP_DATA 0 %lld\n", (long long)n);
+		put((char *)data, n);
+	} else if (!strcmp(s, "restart") || !strcmp(s, "bootie")) {
 		say("SETUP_BYE\n");
 		restart(s[0] == 'b' ? "oem-11" : NULL);
 	} else
@@ -344,6 +356,7 @@ static void serve(void)
 			if (n)
 				command(s);
 			n = 0;
+			last = time(NULL);	/* a command may take minutes */
 		} else if (n < sizeof s - 1)
 			s[n++] = c;
 	}

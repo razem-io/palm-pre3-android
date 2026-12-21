@@ -185,6 +185,13 @@ class Setup(Line):
             data += self.take(size, 120)
         return bytes(data)
 
+    def log(self):
+        """Kernel messages, those of earlier starts first. They hold the
+        phone's identity (nduid): keep them to yourself."""
+        self.ask('log')
+        size = int(self.expect('SETUP_DATA', 30).split()[2])
+        return self.take(size, 120)
+
     def bye(self, how):
         self.ask(how)
         self.expect('SETUP_BYE', 20)
