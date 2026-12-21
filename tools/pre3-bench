@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""How fast Android 8.1 feels on the Pre 3, in numbers.
+
+Talks to the installed Android over USB (tools/rib-try34 --attach) and measures:
+  start    cold start (process stopped) and warm start (process alive) of the
+           common apps, from "am start -W": time until the first frame is drawn
+  frames   frame times while scrolling, from "dumpsys gfxinfo": share of frames
+           over 16.7 ms (one frame at 60 Hz) and percentiles
+  memory   available memory, swap in use, the largest processes
+  storage  free space for apps and data
+
+The screen is switched on and unlocked first. Results go to
+out/pre3/bench/TIME.json and are compared with the previous run.
+
+    tools/pre3-bench [--runs N] [--only start|frames|memory] [--note TEXT]
+
+Targets (see PRE3.md): 95 % of frames within 16.7 ms while scrolling, cold
+starts under 1 s for the small apps, warm starts under 300 ms, and at least
+100 MB available memory with the launcher in front."""
+import argparse, json, os, re, statistics, subprocess as sp, sys, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / 'out/pre3/bench'
+SCRATCH = OUT / 'steps'
+
+# package/activity of the apps that are measured, as the launcher starts them.
+APPS = {
+    'settings': 'com.android.settings/.Settings',
+    'calculator': 'com.android.calculator2/.Calculator',
+    'clock': 'com.android.deskclock/.DeskClock',
+    'contacts': 'com.android.contacts/.activities.PeopleActivity',
+    'browser': 'org.lineageos.jelly/.MainActivity',
+    'camera': 'com.android.camera2/com.android.camera.CameraLauncher',
+    'gallery': 'com.android.gallery3d/.app.GalleryActivity',
+    'files': 'com.android.documentsui/.LauncherActivity',
+}
+LAUNCHER = 'org.lineageos.trebuchet'
+TARGETS = {'jank_pct': 5.0, 'cold_ms_small': 1000, 'warm_ms': 300, 'available_mb': 100}
+
+a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+a.add_argument('--runs', type=int, default=3, help='starts per app (median is kept)')
+a.add_argument('--only', choices=['start', 'frames', 'memory'], action='append')
+a.add_argument('--note', default='', help='what changed since the last run')
+args = a.parse_args()
+parts = set(args.only or ['start', 'frames', 'memory'])
+
+
+def script():
+    """The measurement as one shell script that runs on the phone by itself, so
+    that the USB connection does not disturb it."""
+    s = ['#!/system/bin/sh',
+         # Awake, unlocked, and on while plugged in, so nothing sleeps mid-run.
+         'input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon usb',
+         'settings put system screen_off_timeout 1800000',
+         # A start that hangs must not stop the whole run.
+         'home() { timeout 30 am start -W -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null; }',
+         'start() { timeout 30 am start -W -n $1 | sed -n "s/^TotalTime: //p" | head -1; }',
+         'home; sleep 3']
+    if 'start' in parts:
+        for r in range(args.runs):
+            for name, comp in APPS.items():
+                pkg = comp.split('/')[0]
+                s += [f'am force-stop {pkg}; sleep 2; echo BENCH cold.{name} $(start {comp}); sleep 2',
+                      f'home; sleep 2; echo BENCH warm.{name} $(start {comp}); sleep 1; home; sleep 1']
+    if 'frames' in parts:
+        swipes = '; '.join(['input swipe 240 650 240 200 250', 'input swipe 240 200 240 650 250'] * 8)
+        gfx = 'grep -E "^(Total frames|Janky frames|[0-9]+th percentile)"'
+        # Settings: a long list with icons.
+        s += [f'am start -W -n {APPS["settings"]} >/dev/null; sleep 2',
+              'dumpsys gfxinfo com.android.settings reset >/dev/null', swipes,
+              f'dumpsys gfxinfo com.android.settings | {gfx} | sed "s/^/BENCH settings: /"',
+              'home; sleep 2',
+              # Launcher: the app list, opened by a swipe up.
+              f'dumpsys gfxinfo {LAUNCHER} reset >/dev/null; input swipe 240 700 240 150 250; sleep 1',
+              swipes, 'home; sleep 1; home; sleep 1',
+              f'dumpsys gfxinfo {LAUNCHER} | {gfx} | sed "s/^/BENCH launcher: /"']
+    if 'memory' in parts:
+        s += ['home; sleep 5',
+              'awk \'/MemAvailable|SwapTotal|SwapFree|^Cached/ {print "BENCH mem." $1, $2}\' /proc/meminfo',
+              'df -k /data | tail -1 | awk \'{print "BENCH storage.free_kb", $4}\'',
+              'df -k /system | tail -1 | awk \'{print "BENCH system.free_kb", $4}\'',
+              'dumpsys meminfo | sed -n "/Total PSS by process/,/^$/p" | sed -n "2,13p" | sed "s/^/BENCH pss: /"']
+    s.append('echo BENCH end 1')
+    return '\n'.join(s) + '\n'
+
+
+def run():
+    SCRATCH.mkdir(parents=True, exist_ok=True)
+    (SCRATCH / 'bench.sh').write_text(script())
+    there = '/data/local/tmp/rib-bench'
+    steps = ['ready', f'run rm -f {there}.out; echo cleared',
+             f'send {SCRATCH / "bench.sh"} {there}.sh',
+             f'run (nohup sh {there}.sh > {there}.out 2>&1 &); echo started']
+    # Each step may take 45 s: wait in pieces until the script is done.
+    steps += [f'run for i in $(seq 40); do grep -q "BENCH end" {there}.out && break; sleep 1; done; tail -1 {there}.out'] * 60
+    steps += [f'fetch {there}.out {SCRATCH / "bench.out"}']
+    f = SCRATCH / 'bench.steps'
+    f.write_text('\n'.join(steps) + '\n')
+    (SCRATCH / 'bench.out').unlink(missing_ok=True)
+    env = dict(os.environ, RIB_K34='out/pre3/k49')
+    p = sp.run([sys.executable, '-u', str(ROOT / 'tools/rib-try34'), '--attach', str(f)],
+               cwd=ROOT, env=env, capture_output=True, text=True)
+    got = SCRATCH / 'bench.out'
+    text = got.read_text(errors='replace') if got.exists() else ''
+    if 'BENCH end' not in text:
+        print(re.sub(r'nduid=[0-9a-f]+', 'nduid=-', p.stdout + p.stderr)[-3000:])
+        sys.exit('The measurement did not finish.')
+    return [l[6:] for l in text.splitlines() if l.startswith('BENCH ')]
+
+
+def ms(text):
+    m = re.search(r'([0-9.]+)ms', text)
+    return float(m.group(1)) if m else None
+
+
+def parse(lines):
+    r = {'start': {}, 'frames': {}, 'memory': {}, 'pss': []}
+    starts = {}
+    for l in lines:
+        key, _, val = l.partition(' ')
+        if key.startswith(('cold.', 'warm.')) and val.strip().isdigit() and int(val) < 60000:
+            starts.setdefault(key, []).append(int(val))
+        elif key in ('settings:', 'launcher:'):
+            name = key[:-1]
+            fr = r['frames'].setdefault(name, {})
+            if val.startswith('Total frames'):
+                fr['frames'] = int(val.split(':')[1])
+            elif val.startswith('Janky frames'):
+                fr['jank_pct'] = float(re.search(r'\(([0-9.]+)%\)', val).group(1))
+            else:
+                pct = re.match(r'([0-9]+)th', val).group(1)
+                fr[f'p{pct}_ms'] = ms(val)
+        elif key.startswith('mem.'):
+            r['memory'][key[4:].rstrip(':')] = int(val) // 1024
+        elif key in ('storage.free_kb', 'system.free_kb'):
+            r['memory'][key.replace('_kb', '_mb')] = int(val) // 1024
+        elif key == 'pss:':
+            m = re.match(r'\s*([0-9,]+)K: (\S+)', val)
+            if m:
+                r['pss'].append((m.group(2), int(m.group(1).replace(',', '')) // 1024))
+    for k, v in starts.items():
+        r['start'][k] = {'median_ms': int(statistics.median(v)), 'runs': v}
+    return r
+
+
+def show(r, before):
+    def was(path):
+        x = before
+        for p in path:
+            x = (x or {}).get(p)
+        return x
+
+    def line(label, now, old, unit, good):
+        mark = '' if good is None else ('  ok' if good else '  MISS')
+        diff = f'  (was {old}{unit})' if old is not None and old != now else ''
+        print(f'  {label:<22}{now}{unit}{diff}{mark}')
+    if r['start']:
+        print('App starts, median (cold = process stopped, warm = still running):')
+        for name in APPS:
+            for kind in ('cold', 'warm'):
+                k = f'{kind}.{name}'
+                if k in r['start']:
+                    now = r['start'][k]['median_ms']
+                    target = TARGETS['warm_ms'] if kind == 'warm' else TARGETS['cold_ms_small']
+                    line(k, now, was(['start', k, 'median_ms']), ' ms', now <= target)
+    if r['frames']:
+        print(f'Scrolling (frames over 16.7 ms, target under {TARGETS["jank_pct"]} %):')
+        for name, fr in r['frames'].items():
+            if 'jank_pct' in fr:
+                line(f'{name} jank', fr['jank_pct'], was(['frames', name, 'jank_pct']), ' %',
+                     fr['jank_pct'] <= TARGETS['jank_pct'])
+            for p in ('p50_ms', 'p90_ms', 'p95_ms', 'p99_ms'):
+                if p in fr:
+                    line(f'{name} {p[:-3]}', fr[p], was(['frames', name, p]), ' ms', None)
+            if 'frames' in fr:
+                line(f'{name} frames', fr['frames'], None, '', None)
+    if r['memory']:
+        m = r['memory']
+        print('Memory and storage:')
+        if 'MemAvailable' in m:
+            line('available', m['MemAvailable'], was(['memory', 'MemAvailable']), ' MB',
+                 m['MemAvailable'] >= TARGETS['available_mb'])
+        if 'SwapTotal' in m:
+            line('swap in use', m['SwapTotal'] - m.get('SwapFree', 0), None, ' MB', None)
+        for k in ('storage.free_mb', 'system.free_mb'):
+            if k in m:
+                line(k.split('.')[0] + ' free', m[k], was(['memory', k]), ' MB', None)
+    if r['pss']:
+        print('Largest processes (PSS):')
+        for name, mb in r['pss'][:10]:
+            print(f'  {mb:>5} MB  {name}')
+
+
+OUT.mkdir(parents=True, exist_ok=True)
+earlier = sorted(OUT.glob('*.json'))
+before = json.loads(earlier[-1].read_text()) if earlier else None
+began = time.monotonic()
+result = parse(run())
+result['note'] = args.note
+result['seconds'] = round(time.monotonic() - began)
+stamp = time.strftime('%Y%m%d-%H%M%S')
+(OUT / f'{stamp}.json').write_text(json.dumps(result, indent=1))
+print(f'Benchmark {stamp}' + (f' ({args.note})' if args.note else '') + f', {result["seconds"]} s'
+      + (f', compared with {earlier[-1].stem}' if before else ''))
+show(result, before)
